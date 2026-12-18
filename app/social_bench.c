@@ -147,7 +147,7 @@ static void run_recommend(
 
     res->rec_match = 1;
     while (res->rec_samples < REC_SAMPLES && attempts < REC_SAMPLES * 20u) {
-        SocialRecommendList heap_list, full_list;
+        SocialRecommendList heap_list = {0}, full_list = {0};
         const char *id;
         SocialStudent stu;
         double t0, t1;

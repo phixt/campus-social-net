@@ -175,7 +175,6 @@ SocialStatus social_recommend_friends_fullsort(
     SocialRecommendList *out_list
 ) {
     unsigned char *friend_mark = NULL;
-    int *common = NULL;
     RecCand *cands = NULL;
     size_t n, cand_count = 0, k, i;
     int target;
@@ -192,9 +191,8 @@ SocialStatus social_recommend_friends_fullsort(
 
     n = engine->slot_used;
     friend_mark = (unsigned char *)calloc(n, 1);
-    common = (int *)calloc(n, sizeof(int));
     cands = (RecCand *)malloc(n * sizeof(RecCand));
-    if (!friend_mark || !common || !cands) {
+    if (!friend_mark || !cands) {
         status = SOCIAL_ERR_OOM;
         goto cleanup;
     }
@@ -214,7 +212,6 @@ SocialStatus social_recommend_friends_fullsort(
             }
         }
         if (cnt > 0) {
-            common[v] = cnt;
             cands[cand_count].vid = (int)v;
             cands[cand_count].common = cnt;
             cands[cand_count].id = engine->students[v].data.id;
@@ -222,8 +219,10 @@ SocialStatus social_recommend_friends_fullsort(
         }
     }
 
-    qsort(cands, cand_count, sizeof(RecCand), cmp_rec_best_first);
     k = top_k < cand_count ? top_k : cand_count;
+    if (k == 0) goto cleanup;
+
+    qsort(cands, cand_count, sizeof(RecCand), cmp_rec_best_first);
     out_list->items = (SocialRecommendItem *)malloc(k * sizeof(SocialRecommendItem));
     if (!out_list->items) {
         status = SOCIAL_ERR_OOM;
@@ -243,7 +242,6 @@ cleanup:
         out_list->count = 0;
     }
     free(friend_mark);
-    free(common);
     free(cands);
     return status;
 }
