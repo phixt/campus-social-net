@@ -1,10 +1,17 @@
 #include "binary_heap.h"
 
-#include <assert.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            exit(1); \
+        } \
+    } while (0)
 
 typedef struct TestCand {
     int vid;
@@ -54,27 +61,27 @@ static void test_empty_and_sorted_pops(HeapCompareFn cmp, int descending) {
     int prev = descending ? INT_MAX : INT_MIN;
     int i, value;
 
-    assert(heap_init(&h, sizeof(int), 8, cmp) == 0);
-    assert(heap_empty(&h) && heap_size(&h) == 0 && heap_top(&h) == NULL);
-    assert(heap_pop(&h, NULL) == 0);
-    assert(heap_replace_top(&h, &value) == 0);
+    TEST_ASSERT(heap_init(&h, sizeof(int), 8, cmp) == 0);
+    TEST_ASSERT(heap_empty(&h) && heap_size(&h) == 0 && heap_top(&h) == NULL);
+    TEST_ASSERT(heap_pop(&h, NULL) == 0);
+    TEST_ASSERT(heap_replace_top(&h, &value) == 0);
 
     for (i = 0; i < N; ++i) {
         value = (int)next_rand(&seed);
-        assert(heap_push(&h, &value) == 0);
+        TEST_ASSERT(heap_push(&h, &value) == 0);
     }
-    assert(heap_size(&h) == N);
+    TEST_ASSERT(heap_size(&h) == N);
     for (i = 0; i < N; ++i) {
-        assert(heap_pop(&h, &value) == 1);
-        if (descending) assert(value <= prev);
-        else assert(value >= prev);
+        TEST_ASSERT(heap_pop(&h, &value) == 1);
+        if (descending) TEST_ASSERT(value <= prev);
+        else TEST_ASSERT(value >= prev);
         prev = value;
     }
-    assert(heap_empty(&h) && heap_pop(&h, NULL) == 0);
+    TEST_ASSERT(heap_empty(&h) && heap_pop(&h, NULL) == 0);
 
-    assert(heap_push(&h, &value) == 0);
+    TEST_ASSERT(heap_push(&h, &value) == 0);
     heap_clear(&h);
-    assert(heap_empty(&h));
+    TEST_ASSERT(heap_empty(&h));
     heap_destroy(&h);
 }
 
@@ -90,37 +97,40 @@ static void test_replace_top_and_custom_cmp(void) {
     const char *expected[] = {"S005", "S001", "S004"};
     size_t i;
 
-    assert(heap_init(&h, sizeof(TestCand), 2, cmp_cand_worst_first) == 0);
+    TEST_ASSERT(heap_init(&h, sizeof(TestCand), 2, cmp_cand_worst_first) == 0);
     for (i = 0; i < sizeof(seed) / sizeof(seed[0]); ++i) {
-        assert(heap_push(&h, &seed[i]) == 0);
+        TEST_ASSERT(heap_push(&h, &seed[i]) == 0);
     }
     for (i = 0; i < sizeof(better) / sizeof(better[0]); ++i) {
         const TestCand *top = (const TestCand *)heap_top(&h);
-        assert(top != NULL && cmp_cand_worst_first(top, &better[i]) < 0);
-        assert(heap_replace_top(&h, &better[i]) == 1);
+        TEST_ASSERT(top != NULL && cmp_cand_worst_first(top, &better[i]) < 0);
+        TEST_ASSERT(heap_replace_top(&h, &better[i]) == 1);
     }
-    assert(heap_size(&h) == 3);
+    TEST_ASSERT(heap_size(&h) == 3);
     for (i = 0; i < 3; ++i) {
-        assert(heap_pop(&h, &out) == 1);
-        assert(strcmp(out.id, expected[i]) == 0);
+        TEST_ASSERT(heap_pop(&h, &out) == 1);
+        TEST_ASSERT(strcmp(out.id, expected[i]) == 0);
     }
     heap_destroy(&h);
 }
 
 static void test_large_elem_scratch(void) {
     BinaryHeap h;
-    BigElem a, b, out;
+    BigElem a, b, c, out;
 
     memset(&a, 'x', sizeof(a));
     memset(&b, 'y', sizeof(b));
+    memset(&c, 'z', sizeof(c));
     a.key = 2;
     b.key = 1;
+    c.key = 3;
 
-    assert(heap_init(&h, sizeof(BigElem), 0, cmp_big) == 0);
-    assert(heap_push(&h, &a) == 0);
-    assert(heap_push(&h, &b) == 0);
-    assert(heap_pop(&h, &out) == 1 && out.key == 1);
-    assert(heap_pop(&h, &out) == 1 && out.key == 2);
+    TEST_ASSERT(heap_init(&h, sizeof(BigElem), 0, cmp_big) == 0);
+    TEST_ASSERT(heap_push(&h, &a) == 0);
+    TEST_ASSERT(heap_push(&h, &b) == 0);
+    TEST_ASSERT(heap_replace_top(&h, &c) == 1);
+    TEST_ASSERT(heap_pop(&h, &out) == 1 && out.key == 2);
+    TEST_ASSERT(heap_pop(&h, &out) == 1 && out.key == 3);
     heap_destroy(&h);
 }
 
@@ -135,24 +145,24 @@ static void test_top10_reference(void) {
     memcpy(reference, values, sizeof(values));
     qsort(reference, N, sizeof(int), cmp_int_min);
 
-    assert(heap_init(&h, sizeof(int), K, cmp_int_max) == 0);
+    TEST_ASSERT(heap_init(&h, sizeof(int), K, cmp_int_max) == 0);
     for (i = 0; i < N; ++i) {
         if (heap_size(&h) < K) {
-            assert(heap_push(&h, &values[i]) == 0);
+            TEST_ASSERT(heap_push(&h, &values[i]) == 0);
         } else if (cmp_int_max(heap_top(&h), &values[i]) < 0) {
-            assert(heap_replace_top(&h, &values[i]) == 1);
+            TEST_ASSERT(heap_replace_top(&h, &values[i]) == 1);
         }
     }
-    assert(heap_size(&h) == K);
+    TEST_ASSERT(heap_size(&h) == K);
     for (i = K - 1; i >= 0; --i) {
-        assert(heap_pop(&h, &picked[i]) == 1);
+        TEST_ASSERT(heap_pop(&h, &picked[i]) == 1);
     }
-    assert(memcmp(picked, reference, sizeof(picked)) == 0);
+    TEST_ASSERT(memcmp(picked, reference, sizeof(picked)) == 0);
     heap_destroy(&h);
 }
 
 int main(void) {
-    assert(heap_init(NULL, sizeof(int), 0, cmp_int_min) != 0);
+    TEST_ASSERT(heap_init(NULL, sizeof(int), 0, cmp_int_min) != 0);
     test_empty_and_sorted_pops(cmp_int_min, 0);
     test_empty_and_sorted_pops(cmp_int_max, 1);
     test_replace_top_and_custom_cmp();

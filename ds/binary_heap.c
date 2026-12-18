@@ -35,6 +35,10 @@ static unsigned char *heap_scratch(BinaryHeap *h, unsigned char *stack_buf) {
     return (unsigned char *)malloc(h->elem_size);
 }
 
+static void heap_scratch_free(unsigned char *tmp, unsigned char *stack_buf) {
+    if (tmp != stack_buf) free(tmp);
+}
+
 static void heap_sift_up(BinaryHeap *h, size_t idx, unsigned char *tmp) {
     while (idx > 0) {
         size_t parent = (idx - 1) / 2;
@@ -103,6 +107,7 @@ int heap_push(BinaryHeap *h, const void *elem) {
     if (!tmp) return -1;
     memcpy(heap_elem(h, h->size), elem, h->elem_size);
     heap_sift_up(h, h->size++, tmp);
+    heap_scratch_free(tmp, stack_buf);
     return 0;
 }
 
@@ -120,6 +125,7 @@ int heap_pop(BinaryHeap *h, void *out_elem) {
         memcpy(heap_elem(h, 0), heap_elem(h, h->size), h->elem_size);
         heap_sift_down(h, 0, tmp);
     }
+    heap_scratch_free(tmp, stack_buf);
     return 1;
 }
 
@@ -137,6 +143,7 @@ int heap_replace_top(BinaryHeap *h, const void *elem) {
     if (!tmp) return 0;
     memcpy(heap_elem(h, 0), elem, h->elem_size);
     heap_sift_down(h, 0, tmp);
+    heap_scratch_free(tmp, stack_buf);
     return 1;
 }
 
