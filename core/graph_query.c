@@ -472,7 +472,12 @@ SocialStatus social_analyze_components_bfs(
           } }
         if (iso_count > 1) qsort(isolated, iso_count, sizeof(SocialStudent), graph_cmp_student_id);
     }
-    if (cc > 1) qsort(sizes, cc, sizeof(size_t), graph_cmp_size_desc);
+    if (cc == 0) {
+        free(sizes);
+        sizes = NULL;
+    } else if (cc > 1) {
+        qsort(sizes, cc, sizeof(size_t), graph_cmp_size_desc);
+    }
 
     out_stats->component_count = cc;
     out_stats->isolated_count = iso_count;

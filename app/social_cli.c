@@ -63,6 +63,11 @@ static void print_status_error(SocialStatus st) {
     fprintf(stderr, "error: %s (%d)\n", social_status_str(st), (int)st);
 }
 
+static void print_ok(void) {
+    if (g_json) puts("{\"ok\":true}");
+    else puts("ok");
+}
+
 static void print_components_obj(const SocialComponentStats *s) {
     printf("{\"component_count\":%lu,\"isolated_count\":%lu,\"largest_component\":%lu,\"component_sizes\":[",
            (unsigned long)s->component_count, (unsigned long)s->isolated_count,
@@ -145,7 +150,7 @@ static int do_list(int argc, char **argv) {
     SocialStatus st;
     if (argc >= 1) { if (!parse_int_arg(argv[0], &v) || v < 0) { fprintf(stderr, "bad offset\n"); return 2; } off = (size_t)v; }
     if (argc >= 2) { if (!parse_int_arg(argv[1], &v)) { fprintf(stderr, "bad limit\n"); return 2; } lim = v > 0 ? (size_t)v : 0; }
-    st = social_list_students(g_engine, off, (int)lim, &list);
+    st = social_list_students(g_engine, off, lim, &list);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
     if (g_json) { print_student_array(list.items, list.count); putchar('\n'); }
     else { for (size_t i = 0; i < list.count; ++i) printf("%s %s\n", list.items[i].id, list.items[i].name); }
@@ -203,7 +208,7 @@ static int do_ego(int argc, char **argv) {
 }
 
 static int do_path(int argc, char **argv) {
-    SocialPathResult r;
+    SocialPathResult r = {0};
     SocialTrace tr = {0};
     SocialStatus st;
     if (argc < 2) { fprintf(stderr, "usage: path <src> <dst>\n"); return 2; }
@@ -330,8 +335,9 @@ static int do_broadcast(int argc, char **argv) {
     st = social_simulate_broadcast(g_engine, argv[0], steps, prob, seed, &tr);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
     if (g_json) {
-        printf("{\"src\":\"%s\",\"max_steps\":%d,\"spread_prob\":%.17g,\"seed\":%u,\"spread_count\":%lu,\"steps\":[",
-               argv[0], steps, prob, seed, (unsigned long)tr.count);
+        fputs("{\"src\":", stdout); json_string(argv[0]);
+        printf(",\"max_steps\":%d,\"spread_prob\":%.17g,\"seed\":%u,\"spread_count\":%lu,\"steps\":[",
+               steps, prob, seed, (unsigned long)tr.count);
         for (size_t i = 0; i < tr.count; ++i) {
             if (i) putchar(',');
             printf("{\"kind\":%d,\"from\":", (int)tr.steps[i].kind); json_string(tr.steps[i].from_id);
@@ -345,11 +351,14 @@ static int do_broadcast(int argc, char **argv) {
 }
 
 static int do_communities(int argc, char **argv) {
-    int iters = 15, v;
+    int iters = 15;
     SocialCommunityResult r = {0};
     SocialStatus st;
-    if (argc >= 1 && (!parse_int_arg(argv[0], &v) || v <= 0)) { fprintf(stderr, "bad max_iters\n"); return 2; }
-    if (argc >= 1) iters = v;
+    if (argc >= 1) {
+        int v = 0;
+        if (!parse_int_arg(argv[0], &v) || v <= 0) { fprintf(stderr, "bad max_iters\n"); return 2; }
+        iters = v;
+    }
     st = social_detect_communities(g_engine, iters, &r);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
     if (g_json) {
@@ -367,11 +376,11 @@ static int do_communities(int argc, char **argv) {
 
 static int do_add_student(int argc, char **argv) {
     SocialStudent s;
-    int grade, v;
+    int grade;
     SocialStatus st;
     if (argc < 5) { fprintf(stderr, "usage: add-student <id> <name> <gender> <major> <grade>\n"); return 2; }
     if (!parse_int_arg(argv[4], &grade)) { fprintf(stderr, "bad grade\n"); return 2; }
-    (void)v; memset(&s, 0, sizeof(s));
+    memset(&s, 0, sizeof(s));
     snprintf(s.id, sizeof(s.id), "%s", argv[0]);
     snprintf(s.name, sizeof(s.name), "%s", argv[1]);
     snprintf(s.gender, sizeof(s.gender), "%s", argv[2]);
@@ -379,7 +388,7 @@ static int do_add_student(int argc, char **argv) {
     s.grade = grade;
     st = social_add_student(g_engine, &s);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
-    printf("{\"ok\":true}\n");
+    print_ok();
     return 0;
 }
 static int do_remove_student(int argc, char **argv) {
@@ -387,7 +396,7 @@ static int do_remove_student(int argc, char **argv) {
     if (argc < 1) { fprintf(stderr, "usage: remove-student <id>\n"); return 2; }
     st = social_remove_student(g_engine, argv[0]);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
-    printf("{\"ok\":true}\n");
+    print_ok();
     return 0;
 }
 static int do_add_edge(int argc, char **argv) {
@@ -395,7 +404,7 @@ static int do_add_edge(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: add-edge <a> <b>\n"); return 2; }
     st = social_add_friendship(g_engine, argv[0], argv[1]);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
-    printf("{\"ok\":true}\n");
+    print_ok();
     return 0;
 }
 static int do_remove_edge(int argc, char **argv) {
@@ -403,7 +412,7 @@ static int do_remove_edge(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: remove-edge <a> <b>\n"); return 2; }
     st = social_remove_friendship(g_engine, argv[0], argv[1]);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
-    printf("{\"ok\":true}\n");
+    print_ok();
     return 0;
 }
 static int do_export(int argc, char **argv) {
@@ -411,7 +420,7 @@ static int do_export(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: export <students.csv> <edges.csv>\n"); return 2; }
     st = social_export_csv(g_engine, argv[0], argv[1]);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
-    printf("{\"ok\":true}\n");
+    print_ok();
     return 0;
 }
 static int do_import(int argc, char **argv) {
