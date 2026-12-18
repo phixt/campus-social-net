@@ -47,9 +47,9 @@ cmake -S . -B cmake-build-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFI
 cmake --build cmake-build-msvc
 ```
 
-## 4. Git 协作规范
+## 4. 协作文档与任务说明书（新人必读）
 
-- `main` 分支保持随时可编译通过，不直接强推半成品。
-- 三人按模块切独立分支开发：`feat/store-a`、`feat/graph-b`、`feat/recommend-c`、`feat/gui`。
-- 修改 `include/social_api.h` 或 `core/social_internal.h` 前须三人同步确认，避免接口漂移。
-- 详细接口与 CSV 数据规范见 [docs/CONTRACT.md](docs/CONTRACT.md)。
+- 全员协作总手册（环境、编译、Git 分支与答辩准备）：[docs/TEAM_GUIDE.md](docs/TEAM_GUIDE.md)
+- 冻结的技术契约、CSV 格式与三套测试集真值：[docs/CONTRACT.md](docs/CONTRACT.md)
+- 个人开发说明书：[成员 A（存储与 CSV）](docs/TASK_A.md) ｜ [成员 B（图分析与 CLI）](docs/TASK_B.md) ｜ [成员 C（推荐排行与评测）](docs/TASK_C.md)
+- AI 辅助 Qt6 GUI 解耦红线：[gui/README.md](gui/README.md)

@@ -3,6 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 const char *social_status_str(SocialStatus status) {
     switch (status) {
         case SOCIAL_OK:              return "OK";
@@ -110,6 +115,32 @@ void social_fill_student_out(
     }
     *out_stu = engine->students[vid].data;
     out_stu->degree = adj_degree(&engine->graph, vid);
+}
+
+FILE *social_fopen_utf8(const char *utf8_path, const char *mode) {
+    if (!utf8_path || !mode) return NULL;
+#ifdef _WIN32
+    int path_wlen = MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, NULL, 0);
+    int mode_wlen = MultiByteToWideChar(CP_UTF8, 0, mode, -1, NULL, 0);
+    if (path_wlen <= 0 || mode_wlen <= 0) return NULL;
+
+    wchar_t *wpath = (wchar_t *)malloc((size_t)path_wlen * sizeof(wchar_t));
+    wchar_t *wmode = (wchar_t *)malloc((size_t)mode_wlen * sizeof(wchar_t));
+    if (!wpath || !wmode) {
+        free(wpath);
+        free(wmode);
+        return NULL;
+    }
+    MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wpath, path_wlen);
+    MultiByteToWideChar(CP_UTF8, 0, mode, -1, wmode, mode_wlen);
+
+    FILE *fp = _wfopen(wpath, wmode);
+    free(wpath);
+    free(wmode);
+    return fp;
+#else
+    return fopen(utf8_path, mode);
+#endif
 }
 
 /* ============================================================================

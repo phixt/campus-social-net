@@ -1,6 +1,8 @@
 #ifndef CAMPUS_SOCIAL_INTERNAL_H
 #define CAMPUS_SOCIAL_INTERNAL_H
 
+#include <stdio.h>
+
 #include "social_api.h"
 #include "hash_table.h"
 #include "adj_list.h"
@@ -51,5 +53,8 @@ void social_fill_student_out(
     int vid,
     SocialStudent *out_stu
 );
+
+/* 跨平台 UTF-8 路径打开文件（Windows 下走 _wfopen，兼容 Qt 传入的中文路径） */
+FILE *social_fopen_utf8(const char *utf8_path, const char *mode);
 
 #endif /* CAMPUS_SOCIAL_INTERNAL_H */
