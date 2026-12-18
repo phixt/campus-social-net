@@ -84,6 +84,13 @@ if(SOCIAL_BUILD_TESTS)
     add_executable(test_ds_c tests/test_ds_c.c)
     target_link_libraries(test_ds_c PRIVATE ds_lib)
     add_test(NAME ds_member_c COMMAND test_ds_c)
+
+    add_executable(test_core_bc tests/test_core_bc.c)
+    target_link_libraries(test_core_bc PRIVATE social_core)
+    target_compile_definitions(test_core_bc PRIVATE
+        SOCIAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    )
+    add_test(NAME core_member_bc COMMAND test_core_bc)
 endif()
 
 # ==============================================================================
