@@ -161,17 +161,168 @@ SocialStatus social_recommend_friends_heap(
     return SOCIAL_OK;
 }
 
+static int cmp_rec_best_first(const void *a, const void *b) {
+    const RecCand *ca = (const RecCand *)a;
+    const RecCand *cb = (const RecCand *)b;
+    if (ca->common != cb->common) return (ca->common > cb->common) ? -1 : 1;
+    return strcmp(ca->id, cb->id);
+}
+
 SocialStatus social_recommend_friends_fullsort(
     const SocialEngine *engine,
     const char *student_id,
     size_t top_k,
     SocialRecommendList *out_list
 ) {
-    (void)engine;
-    (void)student_id;
-    (void)top_k;
-    (void)out_list;
-    return SOCIAL_ERR_NOT_IMPL;
+    unsigned char *friend_mark = NULL;
+    int *common = NULL;
+    RecCand *cands = NULL;
+    size_t n, cand_count = 0, k, i;
+    int target;
+    SocialStatus status = SOCIAL_OK;
+
+    if (!out_list) return SOCIAL_ERR_NULL;
+    out_list->items = NULL;
+    out_list->count = 0;
+    if (!engine || !student_id || top_k == 0) {
+        return (engine && student_id) ? SOCIAL_OK : SOCIAL_ERR_NULL;
+    }
+    target = resolve_vid(engine, student_id);
+    if (target < 0) return SOCIAL_ERR_NOT_FOUND;
+
+    n = engine->slot_used;
+    friend_mark = (unsigned char *)calloc(n, 1);
+    common = (int *)calloc(n, sizeof(int));
+    cands = (RecCand *)malloc(n * sizeof(RecCand));
+    if (!friend_mark || !common || !cands) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+
+    friend_mark[target] = 1;
+    for (const AdjNode *u = adj_neighbors(&engine->graph, target); u; u = u->next) {
+        if (u->to >= 0 && (size_t)u->to < n && engine->students[u->to].active) {
+            friend_mark[u->to] = 1;
+        }
+    }
+    for (size_t v = 0; v < n; ++v) {
+        int cnt = 0;
+        if (!engine->students[v].active || friend_mark[v]) continue;
+        for (const AdjNode *u = adj_neighbors(&engine->graph, (int)v); u; u = u->next) {
+            if (u->to != target && u->to >= 0 && (size_t)u->to < n && friend_mark[u->to]) {
+                ++cnt;
+            }
+        }
+        if (cnt > 0) {
+            common[v] = cnt;
+            cands[cand_count].vid = (int)v;
+            cands[cand_count].common = cnt;
+            cands[cand_count].id = engine->students[v].data.id;
+            ++cand_count;
+        }
+    }
+
+    qsort(cands, cand_count, sizeof(RecCand), cmp_rec_best_first);
+    k = top_k < cand_count ? top_k : cand_count;
+    out_list->items = (SocialRecommendItem *)malloc(k * sizeof(SocialRecommendItem));
+    if (!out_list->items) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+    out_list->count = k;
+    for (i = 0; i < k; ++i) {
+        social_fill_student_out(engine, cands[i].vid, &out_list->items[i].student);
+        out_list->items[i].common_friends = cands[i].common;
+        out_list->items[i].score = (double)cands[i].common;
+    }
+
+cleanup:
+    if (status != SOCIAL_OK) {
+        free(out_list->items);
+        out_list->items = NULL;
+        out_list->count = 0;
+    }
+    free(friend_mark);
+    free(common);
+    free(cands);
+    return status;
+}
+
+typedef struct RankCand {
+    int vid;
+    int degree;
+    double influence;
+    const char *id;
+} RankCand;
+
+static int cmp_rank_worst_first_degree(const void *a, const void *b) {
+    const RankCand *ca = (const RankCand *)a;
+    const RankCand *cb = (const RankCand *)b;
+    if (ca->degree != cb->degree) return (ca->degree < cb->degree) ? -1 : 1;
+    return strcmp(cb->id, ca->id);
+}
+
+static int cmp_rank_worst_first(const void *a, const void *b) {
+    const RankCand *ca = (const RankCand *)a;
+    const RankCand *cb = (const RankCand *)b;
+    double diff = ca->influence - cb->influence;
+    if (diff < -1e-12 || diff > 1e-12) return (diff < 0) ? -1 : 1;
+    return strcmp(cb->id, ca->id);
+}
+
+static SocialStatus compute_influence(
+    const SocialEngine *engine, const int *vids, size_t n, double *out_values
+) {
+    int *vid_to_idx = (int *)malloc(engine->slot_used * sizeof(int));
+    double *pr = (double *)calloc(n, sizeof(double));
+    double *next = (double *)malloc(n * sizeof(double));
+    SocialStatus status = SOCIAL_OK;
+    size_t i, round;
+
+    if (!vid_to_idx || !pr || !next) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+    for (i = 0; i < engine->slot_used; ++i) vid_to_idx[i] = -1;
+    for (i = 0; i < n; ++i) {
+        vid_to_idx[vids[i]] = (int)i;
+        pr[i] = 1.0 / (double)n;
+    }
+
+    for (round = 0; round < PAGERANK_ROUNDS; ++round) {
+        double dangling = 0.0;
+        double base;
+        for (i = 0; i < n; ++i) {
+            if (adj_degree(&engine->graph, vids[i]) == 0) dangling += pr[i];
+        }
+        base = (1.0 - PAGERANK_DAMPING) / (double)n +
+               PAGERANK_DAMPING * dangling / (double)n;
+        for (i = 0; i < n; ++i) next[i] = base;
+        for (i = 0; i < n; ++i) {
+            int deg = adj_degree(&engine->graph, vids[i]);
+            double share;
+            if (deg == 0) continue;
+            share = PAGERANK_DAMPING * pr[i] / (double)deg;
+            for (const AdjNode *w = adj_neighbors(&engine->graph, vids[i]); w; w = w->next) {
+                int j;
+                if (w->to < 0 || (size_t)w->to >= engine->slot_used) continue;
+                j = vid_to_idx[w->to];
+                if (j >= 0) next[j] += share;
+            }
+        }
+        {
+            double *swap = pr;
+            pr = next;
+            next = swap;
+        }
+    }
+    memcpy(out_values, pr, n * sizeof(double));
+
+cleanup:
+    free(vid_to_idx);
+    free(pr);
+    free(next);
+    return status;
 }
 
 SocialStatus social_get_leaderboard(
@@ -180,9 +331,93 @@ SocialStatus social_get_leaderboard(
     size_t top_k,
     SocialRankList *out_list
 ) {
-    (void)engine;
-    (void)rank_by;
-    (void)top_k;
-    (void)out_list;
-    return SOCIAL_ERR_NOT_IMPL;
+    int *vids = NULL;
+    RankCand *cands = NULL;
+    double *influence = NULL;
+    BinaryHeap heap;
+    int heap_ready = 0;
+    size_t n, k, i, active = 0;
+    SocialStatus status = SOCIAL_OK;
+    HeapCompareFn cmp = (rank_by == SOCIAL_RANK_BY_DEGREE)
+                            ? cmp_rank_worst_first_degree
+                            : cmp_rank_worst_first;
+
+    if (!out_list) return SOCIAL_ERR_NULL;
+    out_list->items = NULL;
+    out_list->count = 0;
+    if (!engine) return SOCIAL_ERR_NULL;
+    if (rank_by != SOCIAL_RANK_BY_DEGREE && rank_by != SOCIAL_RANK_BY_INFLUENCE) {
+        return SOCIAL_ERR_INVALID_ARG;
+    }
+
+    n = engine->active_count;
+    k = (top_k == 0 || top_k >= n) ? n : top_k;
+    if (n == 0 || k == 0) return SOCIAL_OK;
+
+    vids = (int *)malloc(n * sizeof(int));
+    cands = (RankCand *)malloc(n * sizeof(RankCand));
+    if (!vids || !cands) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+    for (i = 0; i < engine->slot_used && active < n; ++i) {
+        if (engine->students[i].active) vids[active++] = (int)i;
+    }
+    if (rank_by == SOCIAL_RANK_BY_INFLUENCE) {
+        influence = (double *)malloc(n * sizeof(double));
+        if (!influence) {
+            status = SOCIAL_ERR_OOM;
+            goto cleanup;
+        }
+        status = compute_influence(engine, vids, n, influence);
+        if (status != SOCIAL_OK) goto cleanup;
+    }
+    for (i = 0; i < n; ++i) {
+        cands[i].vid = vids[i];
+        cands[i].degree = adj_degree(&engine->graph, vids[i]);
+        cands[i].influence = influence ? influence[i] : 0.0;
+        cands[i].id = engine->students[vids[i]].data.id;
+    }
+
+    if (heap_init(&heap, sizeof(RankCand), k, cmp) != 0) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+    heap_ready = 1;
+    for (i = 0; i < n; ++i) {
+        if (heap_size(&heap) < k) {
+            if (heap_push(&heap, &cands[i]) != 0) {
+                status = SOCIAL_ERR_OOM;
+                goto cleanup;
+            }
+        } else if (cmp(heap_top(&heap), &cands[i]) < 0) {
+            heap_replace_top(&heap, &cands[i]);
+        }
+    }
+
+    out_list->items = (SocialRankItem *)malloc(k * sizeof(SocialRankItem));
+    if (!out_list->items) {
+        status = SOCIAL_ERR_OOM;
+        goto cleanup;
+    }
+    out_list->count = k;
+    for (i = k; i > 0; --i) {
+        RankCand cur;
+        if (!heap_pop(&heap, &cur)) break;
+        social_fill_student_out(engine, cur.vid, &out_list->items[i - 1].student);
+        out_list->items[i - 1].degree = cur.degree;
+        out_list->items[i - 1].influence = cur.influence;
+    }
+
+cleanup:
+    if (heap_ready) heap_destroy(&heap);
+    if (status != SOCIAL_OK) {
+        free(out_list->items);
+        out_list->items = NULL;
+        out_list->count = 0;
+    }
+    free(vids);
+    free(cands);
+    free(influence);
+    return status;
 }
