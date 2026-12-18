@@ -61,6 +61,7 @@ report/*.fdb_latexmk
 report/*.synctex.gz
 report/*.bbl
 report/*.blg
+report/private
 
 # OS junk
 .DS_Store
