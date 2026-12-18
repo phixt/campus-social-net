@@ -1,5 +1,7 @@
 #include "social_internal.h"
 
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -19,22 +21,35 @@ static void copy_str_safe(char *dst, size_t dst_cap, const char *src) {
     dst[len] = '\0';
 }
 
-/* 学号合法性校验：非空、不超长、不含逗号与换行（保护 CSV 导出格式） */
+/* 学号合法性校验：非空、不超长、无首尾空白、不含逗号与换行（保护 CSV 导出格式） */
 static int is_valid_student_id(const char *id) {
     if (!id || id[0] == '\0') return 0;
+    if (id[0] == ' ' || id[0] == '\t') return 0;
     size_t len = 0;
     for (const char *p = id; *p != '\0'; ++p) {
         if (*p == ',' || *p == '\r' || *p == '\n') return 0;
         if (++len >= SOCIAL_MAX_ID_LEN) return 0;
+    }
+    if (id[len - 1] == ' ' || id[len - 1] == '\t') return 0;
+    return 1;
+}
+
+/* 文本字段合法性校验：不含逗号与换行，保证 CSV 导出后再导入无损还原 */
+static int is_valid_text_field(const char *s) {
+    if (!s) return 1;
+    for (const char *p = s; *p != '\0'; ++p) {
+        if (*p == ',' || *p == '\r' || *p == '\n') return 0;
     }
     return 1;
 }
 
 static int ensure_student_slot(SocialEngine *engine) {
     if (engine->slot_used < engine->student_cap) return 0;
+    if (engine->student_cap > SIZE_MAX / 2) return -1;
     size_t new_cap = (engine->student_cap == 0)
         ? STORE_INITIAL_CAP
         : engine->student_cap * 2;
+    if (new_cap > SIZE_MAX / sizeof(StudentSlot)) return -1;
     StudentSlot *grown = (StudentSlot *)realloc(
         engine->students, new_cap * sizeof(StudentSlot)
     );
@@ -57,13 +72,19 @@ static int cmp_student_by_id(const void *a, const void *b) {
 
 SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
-    if (!is_valid_student_id(stu->id)) return SOCIAL_ERR_INVALID_ARG;
+    if (!is_valid_student_id(stu->id) ||
+        !is_valid_text_field(stu->name) ||
+        !is_valid_text_field(stu->gender) ||
+        !is_valid_text_field(stu->major)) {
+        return SOCIAL_ERR_INVALID_ARG;
+    }
 
     int existing_vid = -1;
     if (ht_get(&engine->id_to_vid, stu->id, &existing_vid)) {
         return SOCIAL_ERR_DUPLICATE;
     }
 
+    if (engine->slot_used >= (size_t)INT_MAX) return SOCIAL_ERR_OOM;
     if (ensure_student_slot(engine) != 0) return SOCIAL_ERR_OOM;
 
     int vid = (int)engine->slot_used;
@@ -92,7 +113,12 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
 
 SocialStatus social_update_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
-    if (!is_valid_student_id(stu->id)) return SOCIAL_ERR_INVALID_ARG;
+    if (!is_valid_student_id(stu->id) ||
+        !is_valid_text_field(stu->name) ||
+        !is_valid_text_field(stu->gender) ||
+        !is_valid_text_field(stu->major)) {
+        return SOCIAL_ERR_INVALID_ARG;
+    }
 
     int vid = -1;
     if (!ht_get(&engine->id_to_vid, stu->id, &vid)) {

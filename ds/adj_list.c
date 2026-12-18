@@ -1,5 +1,6 @@
 #include "adj_list.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -77,8 +78,12 @@ int adj_ensure_vertex(AdjList *g, int vid) {
 
     size_t new_cap = (g->vertex_cap == 0) ? ADJ_MIN_VERTEX_CAP : g->vertex_cap;
     while (new_cap < needed) {
-        if (new_cap > ((size_t)-1) / 2) return -1;
+        if (new_cap > SIZE_MAX / 2) return -1;
         new_cap *= 2;
+    }
+    if (new_cap > SIZE_MAX / sizeof(AdjNode *) ||
+        new_cap > SIZE_MAX / sizeof(int)) {
+        return -1;
     }
 
     /* 先扩 heads，再扩 degrees；任一步失败都不丢失原指针、不破坏 vertex_cap */

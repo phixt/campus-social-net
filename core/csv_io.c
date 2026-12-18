@@ -93,7 +93,28 @@ static void swap_engine_storage(SocialEngine *a, SocialEngine *b) {
     b->graph = tmp_g;
 
     a->dsu_dirty = 1;
+    if (a->stamp_arr && a->scratch_cap > 0) {
+        memset(a->stamp_arr, 0, a->scratch_cap * sizeof(int));
+    }
     a->stamp_val = 0;
+}
+
+/* 读取完整一行：若行长度超过缓冲区容量，消费至换行符并返回 1（标记截断行） */
+static int read_csv_line(FILE *fp, char *buf, size_t cap, int *out_truncated) {
+    if (out_truncated) *out_truncated = 0;
+    if (!fgets(buf, (int)cap, fp)) return 0;
+
+    size_t len = strlen(buf);
+    if (len == cap - 1 && buf[len - 1] != '\n') {
+        int ch;
+        int extra = 0;
+        while ((ch = fgetc(fp)) != EOF) {
+            if (ch == '\n') break;
+            if (ch != '\r') extra = 1;
+        }
+        if (extra && out_truncated) *out_truncated = 1;
+    }
+    return 1;
 }
 
 SocialStatus social_import_csv(
@@ -127,9 +148,15 @@ SocialStatus social_import_csv(
 
     char line[CSV_LINE_BUF_SIZE];
     int first_non_empty = 1;
+    int truncated = 0;
 
     /* 1. 读取学生表：id,name,gender,major,grade */
-    while (fgets(line, (int)sizeof(line), fs) != NULL) {
+    while (read_csv_line(fs, line, sizeof(line), &truncated)) {
+        if (truncated) {
+            if (first_non_empty) first_non_empty = 0;
+            report.students_skipped++;
+            continue;
+        }
         strip_eol(line);
         char *p = first_non_empty ? strip_utf8_bom(line) : line;
         p = trim_ws(p);
@@ -145,7 +172,8 @@ SocialStatus social_import_csv(
         }
 
         int grade = 0;
-        if (ncols != 5 || !parse_int_strict(cols[4], &grade)) {
+        if (ncols != 5 || strlen(cols[0]) >= SOCIAL_MAX_ID_LEN ||
+            !parse_int_strict(cols[4], &grade)) {
             report.students_skipped++;
             continue;
         }
@@ -173,7 +201,12 @@ SocialStatus social_import_csv(
 
     /* 2. 读取好友关系表：u_id,v_id */
     first_non_empty = 1;
-    while (fgets(line, (int)sizeof(line), fe) != NULL) {
+    while (read_csv_line(fe, line, sizeof(line), &truncated)) {
+        if (truncated) {
+            if (first_non_empty) first_non_empty = 0;
+            report.edges_skipped_dangling++;
+            continue;
+        }
         strip_eol(line);
         char *p = first_non_empty ? strip_utf8_bom(line) : line;
         p = trim_ws(p);
@@ -188,7 +221,9 @@ SocialStatus social_import_csv(
             }
         }
 
-        if (ncols != 2 || cols[0][0] == '\0' || cols[1][0] == '\0') {
+        if (ncols != 2 || cols[0][0] == '\0' || cols[1][0] == '\0' ||
+            strlen(cols[0]) >= SOCIAL_MAX_ID_LEN ||
+            strlen(cols[1]) >= SOCIAL_MAX_ID_LEN) {
             report.edges_skipped_dangling++;
             continue;
         }

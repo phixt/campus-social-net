@@ -107,8 +107,9 @@ int ht_put(HashTable *ht, const char *key, int value) {
     }
 
     /* 2. 负载因子 > 0.75 时翻倍扩容，扩容后重新计算桶索引 */
-    if ((ht->size + 1) * 4 > ht->bucket_count * 3) {
-        if (ht_rehash(ht, ht->bucket_count * 2) != 0) {
+    if (ht->size + 1 > (ht->bucket_count / 4) * 3) {
+        if (ht->bucket_count > SIZE_MAX / 2 ||
+            ht_rehash(ht, ht->bucket_count * 2) != 0) {
             return -1;
         }
         idx = ht_hash_str(key) % ht->bucket_count;

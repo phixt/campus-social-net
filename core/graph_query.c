@@ -257,6 +257,9 @@ SocialStatus social_shortest_path(
     out_path->hops = -1;
     out_path->nodes = NULL;
     out_path->node_count = 0;
+    if (opt_trace) {
+        memset(opt_trace, 0, sizeof(*opt_trace));
+    }
     st = graph_lookup_vid(engine, src_id, &src);
     if (st != SOCIAL_OK) return st;
     st = graph_lookup_vid(engine, dst_id, &dst);
@@ -300,12 +303,17 @@ SocialStatus social_shortest_path(
                 if (social_trace_append(opt_trace, SOCIAL_TRACE_TRAVERSE_EDGE,
                                         engine->students[u].data.id,
                                         engine->students[w].data.id, dist[w]) != 0) {
+                    social_trace_free(opt_trace);
                     queue_destroy(&q); free(dist); free(parent);
                     return SOCIAL_ERR_OOM;
                 }
             }
             if (w == dst) { found = 1; break; }
-            if (queue_push(&q, w) != 0) { queue_destroy(&q); free(dist); free(parent); return SOCIAL_ERR_OOM; }
+            if (queue_push(&q, w) != 0) {
+                social_trace_free(opt_trace);
+                queue_destroy(&q); free(dist); free(parent);
+                return SOCIAL_ERR_OOM;
+            }
         }
     }
     queue_destroy(&q);
@@ -317,7 +325,11 @@ SocialStatus social_shortest_path(
         count = (size_t)dist[dst] + 1;
         seq = (int *)malloc(count * sizeof(int));
         nodes = (SocialStudent *)malloc(count * sizeof(SocialStudent));
-        if (!seq || !nodes) { free(seq); free(nodes); free(dist); free(parent); return SOCIAL_ERR_OOM; }
+        if (!seq || !nodes) {
+            social_trace_free(opt_trace);
+            free(seq); free(nodes); free(dist); free(parent);
+            return SOCIAL_ERR_OOM;
+        }
         for (i = count; i > 0; --i) {
             seq[i - 1] = cur;
             cur = parent[cur];
@@ -327,6 +339,7 @@ SocialStatus social_shortest_path(
             for (i = 0; i < count; ++i) {
                 if (social_trace_append(opt_trace, SOCIAL_TRACE_PATH_NODE,
                                         engine->students[seq[i]].data.id, "", (int)i) != 0) {
+                    social_trace_free(opt_trace);
                     free(seq); free(nodes); free(dist); free(parent);
                     return SOCIAL_ERR_OOM;
                 }
@@ -507,9 +520,9 @@ SocialStatus social_simulate_broadcast(
     uint32_t state;
     int step;
 
-    if (!engine || !src_id) return SOCIAL_ERR_NULL;
-    if (max_steps < 0 || spread_prob < 0.0 || spread_prob > 1.0) return SOCIAL_ERR_INVALID_ARG;
-    if (!out_trace) return SOCIAL_ERR_NULL;
+    if (!engine || !src_id || !out_trace) return SOCIAL_ERR_NULL;
+    memset(out_trace, 0, sizeof(*out_trace));
+    if (max_steps < 0 || !(spread_prob >= 0.0 && spread_prob <= 1.0)) return SOCIAL_ERR_INVALID_ARG;
     st = graph_lookup_vid(engine, src_id, &src);
     if (st != SOCIAL_OK) return st;
 
@@ -535,11 +548,17 @@ SocialStatus social_simulate_broadcast(
                 r = (double)state / 4294967296.0;
                 if (r < spread_prob) {
                     received[w] = 1;
-                    if (queue_push(&q, w) != 0) { queue_destroy(&q); free(received); return SOCIAL_ERR_OOM; }
+                    if (queue_push(&q, w) != 0) {
+                        social_trace_free(out_trace);
+                        queue_destroy(&q); free(received);
+                        return SOCIAL_ERR_OOM;
+                    }
                     if (social_trace_append(out_trace, SOCIAL_TRACE_WAVE_SPREAD,
                                             engine->students[u].data.id,
                                             engine->students[w].data.id, step) != 0) {
-                        queue_destroy(&q); free(received); return SOCIAL_ERR_OOM;
+                        social_trace_free(out_trace);
+                        queue_destroy(&q); free(received);
+                        return SOCIAL_ERR_OOM;
                     }
                 }
             }

@@ -82,12 +82,11 @@ SocialStatus social_recommend_friends_heap(
     if (!out_list) return SOCIAL_ERR_NULL;
     out_list->items = NULL;
     out_list->count = 0;
-    if (!engine || !student_id || top_k == 0) {
-        return (engine && student_id) ? SOCIAL_OK : SOCIAL_ERR_NULL;
-    }
+    if (!engine || !student_id) return SOCIAL_ERR_NULL;
 
     target = resolve_vid(engine, student_id);
     if (target < 0) return SOCIAL_ERR_NOT_FOUND;
+    if (top_k == 0) return SOCIAL_OK;
     if (ensure_scratch(engine) != 0) return SOCIAL_ERR_OOM;
     next_stamp(engine, &forbidden, &cand_mark);
 
@@ -103,7 +102,8 @@ SocialStatus social_recommend_friends_heap(
     if (!candidates) return SOCIAL_ERR_OOM;
 
     for (const AdjNode *u = adj_neighbors(&engine->graph, target); u; u = u->next) {
-        if (u->to < 0 || (size_t)u->to >= engine->slot_used) continue;
+        if (u->to < 0 || (size_t)u->to >= engine->slot_used ||
+            !engine->students[u->to].active) continue;
         for (const AdjNode *w = adj_neighbors(&engine->graph, u->to); w; w = w->next) {
             int vid = w->to;
             if (vid < 0 || (size_t)vid >= engine->slot_used) continue;
@@ -183,11 +183,10 @@ SocialStatus social_recommend_friends_fullsort(
     if (!out_list) return SOCIAL_ERR_NULL;
     out_list->items = NULL;
     out_list->count = 0;
-    if (!engine || !student_id || top_k == 0) {
-        return (engine && student_id) ? SOCIAL_OK : SOCIAL_ERR_NULL;
-    }
+    if (!engine || !student_id) return SOCIAL_ERR_NULL;
     target = resolve_vid(engine, student_id);
     if (target < 0) return SOCIAL_ERR_NOT_FOUND;
+    if (top_k == 0) return SOCIAL_OK;
 
     n = engine->slot_used;
     friend_mark = (unsigned char *)calloc(n, 1);

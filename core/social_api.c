@@ -1,5 +1,6 @@
 #include "social_internal.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -49,6 +50,9 @@ void social_engine_clear(SocialEngine *engine) {
     ht_clear(&engine->id_to_vid);
     adj_clear(&engine->graph);
     engine->dsu_dirty = 1;
+    if (engine->stamp_arr && engine->scratch_cap > 0) {
+        memset(engine->stamp_arr, 0, engine->scratch_cap * sizeof(int));
+    }
     engine->stamp_val = 0;
 }
 
@@ -83,7 +87,9 @@ int social_trace_append(
 ) {
     if (!trace) return 0; /* 允许传 NULL 实现基准测试零开销 */
     if (trace->count == trace->capacity) {
+        if (trace->capacity > SIZE_MAX / 2) return -1;
         size_t new_cap = (trace->capacity == 0) ? 64 : trace->capacity * 2;
+        if (new_cap > SIZE_MAX / sizeof(SocialTraceStep)) return -1;
         SocialTraceStep *grown = (SocialTraceStep *)realloc(
             trace->steps, new_cap * sizeof(SocialTraceStep)
         );

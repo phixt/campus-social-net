@@ -116,15 +116,18 @@ int heap_pop(BinaryHeap *h, void *out_elem) {
     unsigned char *tmp;
 
     if (!h || h->size == 0) return 0;
+    if (h->size == 1) {
+        if (out_elem) memcpy(out_elem, heap_elem(h, 0), h->elem_size);
+        h->size = 0;
+        return 1;
+    }
     tmp = heap_scratch(h, stack_buf);
     if (!tmp) return 0;
     if (out_elem) memcpy(out_elem, heap_elem(h, 0), h->elem_size);
 
     h->size--;
-    if (h->size > 0) {
-        memcpy(heap_elem(h, 0), heap_elem(h, h->size), h->elem_size);
-        heap_sift_down(h, 0, tmp);
-    }
+    memcpy(heap_elem(h, 0), heap_elem(h, h->size), h->elem_size);
+    heap_sift_down(h, 0, tmp);
     heap_scratch_free(tmp, stack_buf);
     return 1;
 }
@@ -141,7 +144,7 @@ int heap_replace_top(BinaryHeap *h, const void *elem) {
     if (!h || !elem || !h->size) return 0;
     tmp = heap_scratch(h, stack_buf);
     if (!tmp) return 0;
-    memcpy(heap_elem(h, 0), elem, h->elem_size);
+    memmove(heap_elem(h, 0), elem, h->elem_size);
     heap_sift_down(h, 0, tmp);
     heap_scratch_free(tmp, stack_buf);
     return 1;

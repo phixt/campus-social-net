@@ -1,5 +1,6 @@
 #include "dsu.h"
 
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -52,7 +53,7 @@ void dsu_destroy(DSU *dsu) {
 }
 
 int dsu_reset(DSU *dsu, size_t n) {
-    if (!dsu) return -1;
+    if (!dsu || n > (size_t)INT_MAX) return -1;
     if (dsu_ensure_capacity(dsu, n) != 0) return -1;
     for (size_t i = 0; i < n; ++i) {
         dsu->parent[i] = (int)i;

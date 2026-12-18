@@ -1,6 +1,8 @@
 #include "social_api.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,9 +55,23 @@ static int parse_int_arg(const char *s, int *out) {
     char *end = NULL;
     long v;
     if (!s || !*s) return 0;
+    errno = 0;
     v = strtol(s, &end, 10);
-    if (end == s || *end != '\0') return 0;
+    if (errno == ERANGE || end == s || *end != '\0') return 0;
+    if (v < INT_MIN || v > INT_MAX) return 0;
     *out = (int)v;
+    return 1;
+}
+
+static int parse_uint_arg(const char *s, unsigned int *out) {
+    char *end = NULL;
+    unsigned long v;
+    if (!s || !*s || s[0] == '-') return 0;
+    errno = 0;
+    v = strtoul(s, &end, 10);
+    if (errno == ERANGE || end == s || *end != '\0') return 0;
+    if (v > UINT_MAX) return 0;
+    *out = (unsigned int)v;
     return 1;
 }
 
@@ -213,7 +229,7 @@ static int do_path(int argc, char **argv) {
     SocialStatus st;
     if (argc < 2) { fprintf(stderr, "usage: path <src> <dst>\n"); return 2; }
     st = social_shortest_path(g_engine, argv[0], argv[1], &r, &tr);
-    if (st != SOCIAL_OK) { print_status_error(st); return 1; }
+    if (st != SOCIAL_OK) { print_status_error(st); social_path_result_free(&r); social_trace_free(&tr); return 1; }
     if (g_json) {
         fputs("{\"src\":", stdout); json_string(argv[0]);
         fputs(",\"dst\":", stdout); json_string(argv[1]);
@@ -330,8 +346,8 @@ static int do_broadcast(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "usage: broadcast <src> <max_steps> <spread_prob> <seed>\n"); return 2; }
     if (!parse_int_arg(argv[1], &steps) || steps < 0) { fprintf(stderr, "bad max_steps\n"); return 2; }
     prob = strtod(argv[2], &end);
-    if (end == argv[2] || *end || prob < 0.0 || prob > 1.0) { fprintf(stderr, "bad spread_prob\n"); return 2; }
-    { long v = strtol(argv[3], &end, 10); if (end == argv[3] || *end) { fprintf(stderr, "bad seed\n"); return 2; } seed = (unsigned int)v; }
+    if (end == argv[2] || *end || !(prob >= 0.0 && prob <= 1.0)) { fprintf(stderr, "bad spread_prob\n"); return 2; }
+    if (!parse_uint_arg(argv[3], &seed)) { fprintf(stderr, "bad seed\n"); return 2; }
     st = social_simulate_broadcast(g_engine, argv[0], steps, prob, seed, &tr);
     if (st != SOCIAL_OK) { print_status_error(st); return 1; }
     if (g_json) {
@@ -379,6 +395,7 @@ static int do_add_student(int argc, char **argv) {
     int grade;
     SocialStatus st;
     if (argc < 5) { fprintf(stderr, "usage: add-student <id> <name> <gender> <major> <grade>\n"); return 2; }
+    if (strlen(argv[0]) >= SOCIAL_MAX_ID_LEN) { fprintf(stderr, "student id too long (max %d)\n", SOCIAL_MAX_ID_LEN - 1); return 2; }
     if (!parse_int_arg(argv[4], &grade)) { fprintf(stderr, "bad grade\n"); return 2; }
     memset(&s, 0, sizeof(s));
     snprintf(s.id, sizeof(s.id), "%s", argv[0]);
@@ -540,16 +557,22 @@ static void run_interactive(void) {
             int argstart = 0;
             if (n == 0) continue;
             if (strcmp(tok[0], "0") == 0 || strcmp(tok[0], "q") == 0 || strcmp(tok[0], "quit") == 0) break;
-            if (isdigit((unsigned char)tok[0][0])) {
-                int idx = atoi(tok[0]);
-                if (idx >= 1 && idx <= 21) { cmdname = menu_cmd[idx]; argstart = 1; }
-                if ((idx == 11 || idx == 12) && n < 63) {
-                    const char *mode = (idx == 11) ? "degree" : "influence";
-                    for (int k = n; k >= 2; --k) tok[k] = tok[k - 1];
-                    tok[1] = (char *)mode;
-                    n++;
+            {
+                int idx = 0;
+                if (parse_int_arg(tok[0], &idx)) {
+                    if (idx >= 1 && idx <= 21) { cmdname = menu_cmd[idx]; argstart = 1; }
+                    if ((idx == 11 || idx == 12) && n < 63) {
+                        const char *mode = (idx == 11) ? "degree" : "influence";
+                        if (n < 2 || (strcmp(tok[1], "degree") != 0 && strcmp(tok[1], "influence") != 0)) {
+                            for (int k = n; k >= 2; --k) tok[k] = tok[k - 1];
+                            tok[1] = (char *)mode;
+                            n++;
+                        }
+                    }
+                } else {
+                    cmdname = tok[0];
                 }
-            } else cmdname = tok[0];
+            }
             if (!cmdname) continue;
             dispatch(cmdname, n - argstart, tok + argstart);
         }
