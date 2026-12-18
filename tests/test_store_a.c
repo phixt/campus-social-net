@@ -1,8 +1,16 @@
 #include "social_api.h"
 
-#include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            exit(1); \
+        } \
+    } while (0)
 
 static SocialStudent make_stu(
     const char *id,
@@ -23,7 +31,7 @@ static SocialStudent make_stu(
 
 static void test_store_crud_and_search(void) {
     SocialEngine *eng = social_engine_create();
-    assert(eng != NULL);
+    TEST_ASSERT(eng != NULL);
 
     /* 1. 新增学生 + 重复/非法学号拦截 */
     SocialStudent s1 = make_stu("26281001", "崔文博", "M", "计算机类", 2026);
@@ -31,69 +39,69 @@ static void test_store_crud_and_search(void) {
     SocialStudent s3 = make_stu("25281001", "韩芳", "F", "计算机科学与技术", 2025);
     SocialStudent bad = make_stu("bad,id", "非法", "M", "计算机类", 2026);
 
-    assert(social_add_student(eng, &s1) == SOCIAL_OK);
-    assert(social_add_student(eng, &s1) == SOCIAL_ERR_DUPLICATE);
-    assert(social_add_student(eng, &bad) == SOCIAL_ERR_INVALID_ARG);
-    assert(social_add_student(eng, &s2) == SOCIAL_OK);
-    assert(social_add_student(eng, &s3) == SOCIAL_OK);
+    TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_OK);
+    TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_ERR_DUPLICATE);
+    TEST_ASSERT(social_add_student(eng, &bad) == SOCIAL_ERR_INVALID_ARG);
+    TEST_ASSERT(social_add_student(eng, &s2) == SOCIAL_OK);
+    TEST_ASSERT(social_add_student(eng, &s3) == SOCIAL_OK);
 
     size_t stu_cnt = 0, edge_cnt = 0;
-    assert(social_engine_stats(eng, &stu_cnt, &edge_cnt) == SOCIAL_OK);
-    assert(stu_cnt == 3 && edge_cnt == 0);
+    TEST_ASSERT(social_engine_stats(eng, &stu_cnt, &edge_cnt) == SOCIAL_OK);
+    TEST_ASSERT(stu_cnt == 3 && edge_cnt == 0);
 
     /* 2. 好友关系增删查 + 自环/重边/不存在拦截 */
-    assert(social_add_friendship(eng, "26281001", "26281001") == SOCIAL_ERR_SELF_LOOP);
-    assert(social_add_friendship(eng, "26281001", "99999999") == SOCIAL_ERR_NOT_FOUND);
-    assert(social_add_friendship(eng, "26281001", "25281002") == SOCIAL_OK);
-    assert(social_add_friendship(eng, "25281002", "26281001") == SOCIAL_ERR_DUPLICATE);
-    assert(social_add_friendship(eng, "26281001", "25281001") == SOCIAL_OK);
+    TEST_ASSERT(social_add_friendship(eng, "26281001", "26281001") == SOCIAL_ERR_SELF_LOOP);
+    TEST_ASSERT(social_add_friendship(eng, "26281001", "99999999") == SOCIAL_ERR_NOT_FOUND);
+    TEST_ASSERT(social_add_friendship(eng, "26281001", "25281002") == SOCIAL_OK);
+    TEST_ASSERT(social_add_friendship(eng, "25281002", "26281001") == SOCIAL_ERR_DUPLICATE);
+    TEST_ASSERT(social_add_friendship(eng, "26281001", "25281001") == SOCIAL_OK);
 
     int conn = 0;
-    assert(social_has_friendship(eng, "26281001", "25281002", &conn) == SOCIAL_OK && conn == 1);
-    assert(social_has_friendship(eng, "25281002", "25281001", &conn) == SOCIAL_OK && conn == 0);
+    TEST_ASSERT(social_has_friendship(eng, "26281001", "25281002", &conn) == SOCIAL_OK && conn == 1);
+    TEST_ASSERT(social_has_friendship(eng, "25281002", "25281001", &conn) == SOCIAL_OK && conn == 0);
 
     /* 3. 哈希查找 vs 线性扫描结果一致 + degree 自动填充 */
     SocialStudent out_hash, out_lin;
-    assert(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK);
-    assert(social_get_student_linear(eng, "26281001", &out_lin) == SOCIAL_OK);
-    assert(strcmp(out_hash.name, out_lin.name) == 0);
-    assert(out_hash.degree == 2 && out_lin.degree == 2);
-    assert(social_get_student_linear(eng, "nonexistent", &out_lin) == SOCIAL_ERR_NOT_FOUND);
+    TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK);
+    TEST_ASSERT(social_get_student_linear(eng, "26281001", &out_lin) == SOCIAL_OK);
+    TEST_ASSERT(strcmp(out_hash.name, out_lin.name) == 0);
+    TEST_ASSERT(out_hash.degree == 2 && out_lin.degree == 2);
+    TEST_ASSERT(social_get_student_linear(eng, "nonexistent", &out_lin) == SOCIAL_ERR_NOT_FOUND);
 
     /* 4. 更新学生信息不破坏原有好友关系 */
     SocialStudent s1_mod = make_stu("26281001", "崔文博", "M", "人工智能", 2026);
-    assert(social_update_student(eng, &s1_mod) == SOCIAL_OK);
-    assert(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK);
-    assert(strcmp(out_hash.major, "人工智能") == 0 && out_hash.degree == 2);
+    TEST_ASSERT(social_update_student(eng, &s1_mod) == SOCIAL_OK);
+    TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK);
+    TEST_ASSERT(strcmp(out_hash.major, "人工智能") == 0 && out_hash.degree == 2);
 
     /* 5. 关键词搜索与分页列出 */
     SocialStudentList list = {0};
-    assert(social_search_students(eng, "文", &list) == SOCIAL_OK);
-    assert(list.count == 2);
-    assert(strcmp(list.items[0].id, "25281002") == 0); /* 按 id 升序 */
-    assert(strcmp(list.items[1].id, "26281001") == 0);
+    TEST_ASSERT(social_search_students(eng, "文", &list) == SOCIAL_OK);
+    TEST_ASSERT(list.count == 2);
+    TEST_ASSERT(strcmp(list.items[0].id, "25281002") == 0); /* 按 id 升序 */
+    TEST_ASSERT(strcmp(list.items[1].id, "26281001") == 0);
     social_student_list_free(&list);
 
-    assert(social_list_students(eng, 1, 2, &list) == SOCIAL_OK);
-    assert(list.count == 2);
+    TEST_ASSERT(social_list_students(eng, 1, 2, &list) == SOCIAL_OK);
+    TEST_ASSERT(list.count == 2);
     social_student_list_free(&list);
 
     SocialEdgeList edges = {0};
-    assert(social_list_edges(eng, &edges) == SOCIAL_OK);
-    assert(edges.count == 2);
+    TEST_ASSERT(social_list_edges(eng, &edges) == SOCIAL_OK);
+    TEST_ASSERT(edges.count == 2);
     social_edge_list_free(&edges);
 
     /* 6. 墓碑删除学生后：关联边自动清理、邻居度数归零、同 ID 允许重新添加 */
-    assert(social_remove_student(eng, "26281001") == SOCIAL_OK);
-    assert(social_remove_student(eng, "26281001") == SOCIAL_ERR_NOT_FOUND);
-    assert(social_engine_stats(eng, &stu_cnt, &edge_cnt) == SOCIAL_OK);
-    assert(stu_cnt == 2 && edge_cnt == 0);
-    assert(social_get_student(eng, "25281002", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
-    assert(social_get_student_linear(eng, "26281001", &out_lin) == SOCIAL_ERR_NOT_FOUND);
+    TEST_ASSERT(social_remove_student(eng, "26281001") == SOCIAL_OK);
+    TEST_ASSERT(social_remove_student(eng, "26281001") == SOCIAL_ERR_NOT_FOUND);
+    TEST_ASSERT(social_engine_stats(eng, &stu_cnt, &edge_cnt) == SOCIAL_OK);
+    TEST_ASSERT(stu_cnt == 2 && edge_cnt == 0);
+    TEST_ASSERT(social_get_student(eng, "25281002", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
+    TEST_ASSERT(social_get_student_linear(eng, "26281001", &out_lin) == SOCIAL_ERR_NOT_FOUND);
 
     /* 删掉后重新加入该学号应成功（新槽位） */
-    assert(social_add_student(eng, &s1) == SOCIAL_OK);
-    assert(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
+    TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_OK);
+    TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
 
     social_engine_destroy(eng);
 }
@@ -114,43 +122,43 @@ static void test_csv_datasets_and_roundtrip(void) {
     SocialStudent s;
 
     SocialEngine *eng = social_engine_create();
-    assert(eng != NULL);
+    TEST_ASSERT(eng != NULL);
 
     /* 1. 验证 tiny 黄金数据集 */
     make_data_path(stu_path, sizeof(stu_path), "students_tiny.csv");
     make_data_path(edge_path, sizeof(edge_path), "edges_tiny.csv");
-    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
-    assert(rep.students_loaded == 14 && rep.edges_loaded == 17);
-    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
-    assert(n_stu == 14 && n_edge == 17);
-    assert(social_get_student(eng, "S001", &s) == SOCIAL_OK && s.degree == 3);
-    assert(social_get_student(eng, "S014", &s) == SOCIAL_OK && s.degree == 0);
+    TEST_ASSERT(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    TEST_ASSERT(rep.students_loaded == 14 && rep.edges_loaded == 17);
+    TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    TEST_ASSERT(n_stu == 14 && n_edge == 17);
+    TEST_ASSERT(social_get_student(eng, "S001", &s) == SOCIAL_OK && s.degree == 3);
+    TEST_ASSERT(social_get_student(eng, "S014", &s) == SOCIAL_OK && s.degree == 0);
 
     /* 2. 验证 500 人标准数据集与 CONTRACT.md 真值一致 */
     make_data_path(stu_path, sizeof(stu_path), "students_500.csv");
     make_data_path(edge_path, sizeof(edge_path), "edges_500.csv");
-    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
-    assert(rep.students_loaded == 500 && rep.edges_loaded == 3800);
-    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
-    assert(n_stu == 500 && n_edge == 3800);
-    assert(social_get_student(eng, "23241008", &s) == SOCIAL_OK && s.degree == 47);
-    assert(social_get_student(eng, "23252001", &s) == SOCIAL_OK && s.degree == 0);
+    TEST_ASSERT(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    TEST_ASSERT(rep.students_loaded == 500 && rep.edges_loaded == 3800);
+    TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    TEST_ASSERT(n_stu == 500 && n_edge == 3800);
+    TEST_ASSERT(social_get_student(eng, "23241008", &s) == SOCIAL_OK && s.degree == 47);
+    TEST_ASSERT(social_get_student(eng, "23252001", &s) == SOCIAL_OK && s.degree == 0);
 
     /* 3. 事务安全验证：导入不存在的文件不会破坏当前 500 人数据 */
-    assert(social_import_csv(eng, "no_such_stu.csv", edge_path, NULL) == SOCIAL_ERR_IO);
-    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
-    assert(n_stu == 500 && n_edge == 3800);
+    TEST_ASSERT(social_import_csv(eng, "no_such_stu.csv", edge_path, NULL) == SOCIAL_ERR_IO);
+    TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    TEST_ASSERT(n_stu == 500 && n_edge == 3800);
 
     /* 4. 导出再重新导入无损往返验证 */
     const char *tmp_stu = "tmp_roundtrip_students.csv";
     const char *tmp_edge = "tmp_roundtrip_edges.csv";
-    assert(social_export_csv(eng, tmp_stu, tmp_edge) == SOCIAL_OK);
+    TEST_ASSERT(social_export_csv(eng, tmp_stu, tmp_edge) == SOCIAL_OK);
 
     SocialEngine *eng2 = social_engine_create();
-    assert(eng2 != NULL);
-    assert(social_import_csv(eng2, tmp_stu, tmp_edge, &rep) == SOCIAL_OK);
-    assert(rep.students_loaded == 500 && rep.edges_loaded == 3800);
-    assert(social_get_student(eng2, "23241008", &s) == SOCIAL_OK && s.degree == 47);
+    TEST_ASSERT(eng2 != NULL);
+    TEST_ASSERT(social_import_csv(eng2, tmp_stu, tmp_edge, &rep) == SOCIAL_OK);
+    TEST_ASSERT(rep.students_loaded == 500 && rep.edges_loaded == 3800);
+    TEST_ASSERT(social_get_student(eng2, "23241008", &s) == SOCIAL_OK && s.degree == 47);
     social_engine_destroy(eng2);
     remove(tmp_stu);
     remove(tmp_edge);
@@ -158,18 +166,18 @@ static void test_csv_datasets_and_roundtrip(void) {
     /* 5. 验证 5000 人大规模数据集与 CONTRACT.md 真值一致 */
     make_data_path(stu_path, sizeof(stu_path), "students_5000.csv");
     make_data_path(edge_path, sizeof(edge_path), "edges_5000.csv");
-    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
-    assert(rep.students_loaded == 5000 && rep.edges_loaded == 40000);
-    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
-    assert(n_stu == 5000 && n_edge == 40000);
-    assert(social_get_student(eng, "23261048", &s) == SOCIAL_OK && s.degree == 72);
-    assert(social_get_student(eng, "23262033", &s) == SOCIAL_OK && s.degree == 0);
+    TEST_ASSERT(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    TEST_ASSERT(rep.students_loaded == 5000 && rep.edges_loaded == 40000);
+    TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    TEST_ASSERT(n_stu == 5000 && n_edge == 40000);
+    TEST_ASSERT(social_get_student(eng, "23261048", &s) == SOCIAL_OK && s.degree == 72);
+    TEST_ASSERT(social_get_student(eng, "23262033", &s) == SOCIAL_OK && s.degree == 0);
 
     /* 6. 脏数据容错验证：BOM、空行、重学号、坏列、自环、重边、悬空边 */
     const char *dirty_stu = "tmp_dirty_students.csv";
     const char *dirty_edge = "tmp_dirty_edges.csv";
     FILE *fs = fopen(dirty_stu, "wb");
-    assert(fs != NULL);
+    TEST_ASSERT(fs != NULL);
     fprintf(fs, "\xEF\xBB\xBFid,name,gender,major,grade\r\n");
     fprintf(fs, "\r\n");
     fprintf(fs, "A01,张三,M,计算机类,2026\r\n");
@@ -179,7 +187,7 @@ static void test_csv_datasets_and_roundtrip(void) {
     fclose(fs);
 
     FILE *fe = fopen(dirty_edge, "wb");
-    assert(fe != NULL);
+    TEST_ASSERT(fe != NULL);
     fprintf(fe, "u_id,v_id\n");
     fprintf(fe, "A01,A02\n");
     fprintf(fe, "A02,A01\n");   /* 重复边 */
@@ -187,12 +195,12 @@ static void test_csv_datasets_and_roundtrip(void) {
     fprintf(fe, "A01,GHOST\n"); /* 悬空边 */
     fclose(fe);
 
-    assert(social_import_csv(eng, dirty_stu, dirty_edge, &rep) == SOCIAL_OK);
-    assert(rep.students_loaded == 2 && rep.students_skipped == 2);
-    assert(rep.edges_loaded == 1);
-    assert(rep.edges_skipped_duplicate == 1);
-    assert(rep.edges_skipped_self_loop == 1);
-    assert(rep.edges_skipped_dangling == 1);
+    TEST_ASSERT(social_import_csv(eng, dirty_stu, dirty_edge, &rep) == SOCIAL_OK);
+    TEST_ASSERT(rep.students_loaded == 2 && rep.students_skipped == 2);
+    TEST_ASSERT(rep.edges_loaded == 1);
+    TEST_ASSERT(rep.edges_skipped_duplicate == 1);
+    TEST_ASSERT(rep.edges_skipped_self_loop == 1);
+    TEST_ASSERT(rep.edges_skipped_dangling == 1);
     remove(dirty_stu);
     remove(dirty_edge);
 
