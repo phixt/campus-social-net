@@ -1,0 +1,55 @@
+#ifndef CAMPUS_SOCIAL_INTERNAL_H
+#define CAMPUS_SOCIAL_INTERNAL_H
+
+#include "social_api.h"
+#include "hash_table.h"
+#include "adj_list.h"
+#include "dsu.h"
+
+/* ============================================================================
+ * 内核内部共享结构（仅 core 目录下源文件可包含，严禁暴露给 gui 或 app）
+ * 目的：让 A/B/C 三人并行开发各自 .c 文件而不互相阻塞
+ * ========================================================================== */
+
+typedef struct StudentSlot {
+    SocialStudent data;
+    int active; /* 1 = 有效学生；0 = 已删除（墓碑槽位） */
+} StudentSlot;
+
+struct SocialEngine {
+    /* 成员 A 维护：顶点存储表 + 学号哈希索引 + 邻接表 */
+    StudentSlot *students;
+    size_t student_cap;     /* students 数组已分配长度 */
+    size_t slot_used;       /* 已使用过的最大槽位上界（遍历有效顶点范围 [0, slot_used)） */
+    size_t active_count;    /* 当前有效学生总数 */
+    HashTable id_to_vid;    /* student_id -> vid */
+    AdjList graph;          /* 无向好友邻接表 */
+
+    /* 成员 B 维护：并查集 + 脏标记（成员 A 增删点/边时只需将 dsu_dirty 置 1） */
+    DSU dsu;
+    int dsu_dirty;
+
+    /* 成员 C 维护：时间戳数组（避免推荐算法每次 O(V) memset） */
+    int *stamp_arr;
+    int *common_cnt;
+    size_t scratch_cap;
+    int stamp_val;
+};
+
+/* 供 core 内部复用的小工具函数（实现在 core/social_api.c 或 core/social_store.c） */
+int social_trace_append(
+    SocialTrace *trace,
+    SocialTraceKind kind,
+    const char *from_id,
+    const char *to_id,
+    int depth
+);
+
+/* 根据 vid 构造对外可见的 SocialStudent（自动填好最新 degree） */
+void social_fill_student_out(
+    const SocialEngine *engine,
+    int vid,
+    SocialStudent *out_stu
+);
+
+#endif /* CAMPUS_SOCIAL_INTERNAL_H */

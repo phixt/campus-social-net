@@ -1,0 +1,67 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+dist/
+
+# Compiled binaries & object files
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.pdb
+*.ilk
+*.exp
+*.idb
+
+# CMake / Ninja generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+.ninja_deps
+.ninja_log
+build.ninja
+
+# Qt generated files
+*_autogen/
+*.autosave
+*.pro.user*
+moc_*.cpp
+ui_*.h
+qrc_*.cpp
+
+# IDE & Editor user-local files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.vcxproj*
+*.user
+*.suo
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+
+# LaTeX build artifacts
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.bbl
+report/*.blg
+
+# OS junk
+.DS_Store
+Thumbs.db

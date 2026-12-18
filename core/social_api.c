@@ -1,0 +1,177 @@
+#include "social_internal.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+const char *social_status_str(SocialStatus status) {
+    switch (status) {
+        case SOCIAL_OK:              return "OK";
+        case SOCIAL_ERR_NULL:        return "Null pointer argument";
+        case SOCIAL_ERR_OOM:         return "Out of memory";
+        case SOCIAL_ERR_NOT_FOUND:   return "Record not found";
+        case SOCIAL_ERR_DUPLICATE:   return "Duplicate record or edge";
+        case SOCIAL_ERR_INVALID_ARG: return "Invalid argument";
+        case SOCIAL_ERR_SELF_LOOP:   return "Self-loop friendship is not allowed";
+        case SOCIAL_ERR_IO:          return "File I/O error";
+        case SOCIAL_ERR_FORMAT:      return "CSV format error";
+        case SOCIAL_ERR_NOT_IMPL:    return "Not implemented yet";
+        default:                     return "Unknown error";
+    }
+}
+
+SocialEngine *social_engine_create(void) {
+    SocialEngine *engine = (SocialEngine *)calloc(1, sizeof(SocialEngine));
+    if (!engine) return NULL;
+
+    if (ht_init(&engine->id_to_vid, 64) != 0 ||
+        adj_init(&engine->graph, 64) != 0 ||
+        dsu_init(&engine->dsu, 64) != 0) {
+        social_engine_destroy(engine);
+        return NULL;
+    }
+    engine->dsu_dirty = 1;
+    return engine;
+}
+
+void social_engine_clear(SocialEngine *engine) {
+    if (!engine) return;
+    free(engine->students);
+    engine->students = NULL;
+    engine->student_cap = 0;
+    engine->slot_used = 0;
+    engine->active_count = 0;
+
+    ht_clear(&engine->id_to_vid);
+    adj_clear(&engine->graph);
+    engine->dsu_dirty = 1;
+    engine->stamp_val = 0;
+}
+
+void social_engine_destroy(SocialEngine *engine) {
+    if (!engine) return;
+    free(engine->students);
+    ht_destroy(&engine->id_to_vid);
+    adj_destroy(&engine->graph);
+    dsu_destroy(&engine->dsu);
+    free(engine->stamp_arr);
+    free(engine->common_cnt);
+    free(engine);
+}
+
+SocialStatus social_engine_stats(
+    const SocialEngine *engine,
+    size_t *out_student_count,
+    size_t *out_edge_count
+) {
+    if (!engine) return SOCIAL_ERR_NULL;
+    if (out_student_count) *out_student_count = engine->active_count;
+    if (out_edge_count) *out_edge_count = adj_edge_count(&engine->graph);
+    return SOCIAL_OK;
+}
+
+int social_trace_append(
+    SocialTrace *trace,
+    SocialTraceKind kind,
+    const char *from_id,
+    const char *to_id,
+    int depth
+) {
+    if (!trace) return 0; /* 允许传 NULL 实现基准测试零开销 */
+    if (trace->count == trace->capacity) {
+        size_t new_cap = (trace->capacity == 0) ? 64 : trace->capacity * 2;
+        SocialTraceStep *grown = (SocialTraceStep *)realloc(
+            trace->steps, new_cap * sizeof(SocialTraceStep)
+        );
+        if (!grown) return -1;
+        trace->steps = grown;
+        trace->capacity = new_cap;
+    }
+
+    SocialTraceStep *step = &trace->steps[trace->count++];
+    memset(step, 0, sizeof(*step));
+    step->kind = kind;
+    step->depth = depth;
+    if (from_id) {
+        strncpy(step->from_id, from_id, SOCIAL_MAX_ID_LEN - 1);
+    }
+    if (to_id) {
+        strncpy(step->to_id, to_id, SOCIAL_MAX_ID_LEN - 1);
+    }
+    return 0;
+}
+
+void social_fill_student_out(
+    const SocialEngine *engine,
+    int vid,
+    SocialStudent *out_stu
+) {
+    if (!engine || !out_stu || vid < 0 || (size_t)vid >= engine->slot_used) {
+        return;
+    }
+    *out_stu = engine->students[vid].data;
+    out_stu->degree = adj_degree(&engine->graph, vid);
+}
+
+/* ============================================================================
+ * 结果释放辅助函数
+ * ========================================================================== */
+
+void social_student_list_free(SocialStudentList *list) {
+    if (!list) return;
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+}
+
+void social_edge_list_free(SocialEdgeList *list) {
+    if (!list) return;
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+}
+
+void social_trace_free(SocialTrace *trace) {
+    if (!trace) return;
+    free(trace->steps);
+    trace->steps = NULL;
+    trace->count = 0;
+    trace->capacity = 0;
+}
+
+void social_path_result_free(SocialPathResult *res) {
+    if (!res) return;
+    free(res->nodes);
+    res->nodes = NULL;
+    res->node_count = 0;
+    res->reachable = 0;
+    res->hops = -1;
+}
+
+void social_component_stats_free(SocialComponentStats *stats) {
+    if (!stats) return;
+    free(stats->component_sizes);
+    free(stats->isolated_students);
+    memset(stats, 0, sizeof(*stats));
+}
+
+void social_recommend_list_free(SocialRecommendList *list) {
+    if (!list) return;
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+}
+
+void social_rank_list_free(SocialRankList *list) {
+    if (!list) return;
+    free(list->items);
+    list->items = NULL;
+    list->count = 0;
+}
+
+void social_community_result_free(SocialCommunityResult *res) {
+    if (!res) return;
+    free(res->items);
+    res->items = NULL;
+    res->count = 0;
+    res->community_count = 0;
+}
