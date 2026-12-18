@@ -70,6 +70,10 @@ if(SOCIAL_BUILD_TESTS)
     target_link_libraries(test_ds_a PRIVATE ds_lib)
     add_test(NAME ds_member_a COMMAND test_ds_a)
 
+    add_executable(test_store_a tests/test_store_a.c)
+    target_link_libraries(test_store_a PRIVATE social_core)
+    add_test(NAME store_member_a COMMAND test_store_a)
+
     add_executable(test_ds_b tests/test_ds_b.c)
     target_link_libraries(test_ds_b PRIVATE ds_lib)
     add_test(NAME ds_member_b COMMAND test_ds_b)
