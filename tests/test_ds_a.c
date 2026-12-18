@@ -89,14 +89,92 @@ static void test_hash_table_rehash_and_stress(void) {
     ht_destroy(&ht);
 }
 
+static void check_adj_invariant(const AdjList *g) {
+    size_t deg_sum = 0;
+    for (size_t v = 0; v < g->vertex_cap; ++v) {
+        int cnt = 0;
+        for (const AdjNode *cur = adj_neighbors(g, (int)v); cur != NULL; cur = cur->next) {
+            assert(cur->to >= 0 && (size_t)cur->to < g->vertex_cap);
+            assert(cur->to != (int)v);
+            assert(adj_has_edge(g, cur->to, (int)v) == 1);
+            cnt++;
+        }
+        assert(cnt == adj_degree(g, (int)v));
+        deg_sum += (size_t)cnt;
+    }
+    assert(deg_sum == adj_edge_count(g) * 2);
+}
+
+static void test_adj_list_basic_and_clear_vertex(void) {
+    AdjList g;
+    assert(adj_init(&g, 8) == 0);
+    assert(g.vertex_cap >= 16);
+    assert(adj_edge_count(&g) == 0);
+
+    /* 1. 自环与越界拦截 */
+    assert(adj_add_edge(&g, 0, 0) == -2);
+    assert(adj_add_edge(&g, -1, 2) == -1);
+    assert(adj_add_edge(&g, 0, 999) == -1);
+
+    /* 2. 加无向边与判重 */
+    assert(adj_add_edge(&g, 0, 1) == 0);
+    assert(adj_add_edge(&g, 1, 0) == 1); /* 重复边 */
+    assert(adj_add_edge(&g, 0, 2) == 0);
+    assert(adj_add_edge(&g, 0, 3) == 0);
+    assert(adj_add_edge(&g, 1, 2) == 0);
+    assert(adj_edge_count(&g) == 4);
+    assert(adj_has_edge(&g, 0, 1) == 1 && adj_has_edge(&g, 1, 0) == 1);
+    assert(adj_has_edge(&g, 1, 3) == 0);
+    assert(adj_degree(&g, 0) == 3);
+    assert(adj_degree(&g, 1) == 2);
+    check_adj_invariant(&g);
+
+    /* 3. 动态扩容顶点后原有边保持完好 */
+    assert(adj_ensure_vertex(&g, 500) == 0);
+    assert(g.vertex_cap > 500);
+    assert(adj_add_edge(&g, 0, 500) == 0);
+    assert(adj_edge_count(&g) == 5);
+    assert(adj_degree(&g, 0) == 4);
+    assert(adj_degree(&g, 500) == 1);
+    check_adj_invariant(&g);
+
+    /* 4. 删单边与重复删边 */
+    assert(adj_remove_edge(&g, 1, 2) == 1);
+    assert(adj_remove_edge(&g, 1, 2) == 0);
+    assert(adj_edge_count(&g) == 4);
+    assert(adj_has_edge(&g, 1, 2) == 0 && adj_has_edge(&g, 2, 1) == 0);
+    check_adj_invariant(&g);
+
+    /* 5. 清空 Hub 顶点 0 的全部关联边（模拟删除学生） */
+    adj_clear_vertex_edges(&g, 0);
+    assert(adj_degree(&g, 0) == 0);
+    assert(adj_neighbors(&g, 0) == NULL);
+    assert(adj_degree(&g, 1) == 0);
+    assert(adj_degree(&g, 2) == 0);
+    assert(adj_degree(&g, 3) == 0);
+    assert(adj_degree(&g, 500) == 0);
+    assert(adj_edge_count(&g) == 0);
+    check_adj_invariant(&g);
+
+    /* 6. clear 后继续复用 */
+    assert(adj_add_edge(&g, 10, 20) == 0);
+    assert(adj_edge_count(&g) == 1);
+    adj_clear(&g);
+    assert(adj_edge_count(&g) == 0);
+    assert(adj_degree(&g, 10) == 0);
+    assert(adj_add_edge(&g, 10, 20) == 0);
+    assert(adj_edge_count(&g) == 1);
+    check_adj_invariant(&g);
+
+    adj_destroy(&g);
+}
+
 int main(void) {
     test_hash_table_basic();
     test_hash_table_rehash_and_stress();
     printf("[test_ds_a] HashTable tests PASSED (Step A1)\n");
 
-    /* Step A2: 接下来补充 AdjList 测试 */
-    AdjList g;
-    assert(adj_init(&g, 16) == 0);
-    adj_destroy(&g);
+    test_adj_list_basic_and_clear_vertex();
+    printf("[test_ds_a] AdjList tests PASSED (Step A2)\n");
     return 0;
 }
