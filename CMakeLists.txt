@@ -72,6 +72,9 @@ if(SOCIAL_BUILD_TESTS)
 
     add_executable(test_store_a tests/test_store_a.c)
     target_link_libraries(test_store_a PRIVATE social_core)
+    target_compile_definitions(test_store_a PRIVATE
+        SOCIAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    )
     add_test(NAME store_member_a COMMAND test_store_a)
 
     add_executable(test_ds_b tests/test_ds_b.c)

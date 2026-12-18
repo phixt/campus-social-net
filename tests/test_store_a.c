@@ -98,8 +98,112 @@ static void test_store_crud_and_search(void) {
     social_engine_destroy(eng);
 }
 
+#ifndef SOCIAL_DATA_DIR
+#define SOCIAL_DATA_DIR "data"
+#endif
+
+static void make_data_path(char *buf, size_t cap, const char *filename) {
+    snprintf(buf, cap, "%s/%s", SOCIAL_DATA_DIR, filename);
+}
+
+static void test_csv_datasets_and_roundtrip(void) {
+    char stu_path[256];
+    char edge_path[256];
+    SocialImportReport rep;
+    size_t n_stu = 0, n_edge = 0;
+    SocialStudent s;
+
+    SocialEngine *eng = social_engine_create();
+    assert(eng != NULL);
+
+    /* 1. 验证 tiny 黄金数据集 */
+    make_data_path(stu_path, sizeof(stu_path), "students_tiny.csv");
+    make_data_path(edge_path, sizeof(edge_path), "edges_tiny.csv");
+    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    assert(rep.students_loaded == 14 && rep.edges_loaded == 17);
+    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    assert(n_stu == 14 && n_edge == 17);
+    assert(social_get_student(eng, "S001", &s) == SOCIAL_OK && s.degree == 3);
+    assert(social_get_student(eng, "S014", &s) == SOCIAL_OK && s.degree == 0);
+
+    /* 2. 验证 500 人标准数据集与 CONTRACT.md 真值一致 */
+    make_data_path(stu_path, sizeof(stu_path), "students_500.csv");
+    make_data_path(edge_path, sizeof(edge_path), "edges_500.csv");
+    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    assert(rep.students_loaded == 500 && rep.edges_loaded == 3800);
+    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    assert(n_stu == 500 && n_edge == 3800);
+    assert(social_get_student(eng, "23241008", &s) == SOCIAL_OK && s.degree == 47);
+    assert(social_get_student(eng, "23252001", &s) == SOCIAL_OK && s.degree == 0);
+
+    /* 3. 事务安全验证：导入不存在的文件不会破坏当前 500 人数据 */
+    assert(social_import_csv(eng, "no_such_stu.csv", edge_path, NULL) == SOCIAL_ERR_IO);
+    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    assert(n_stu == 500 && n_edge == 3800);
+
+    /* 4. 导出再重新导入无损往返验证 */
+    const char *tmp_stu = "tmp_roundtrip_students.csv";
+    const char *tmp_edge = "tmp_roundtrip_edges.csv";
+    assert(social_export_csv(eng, tmp_stu, tmp_edge) == SOCIAL_OK);
+
+    SocialEngine *eng2 = social_engine_create();
+    assert(eng2 != NULL);
+    assert(social_import_csv(eng2, tmp_stu, tmp_edge, &rep) == SOCIAL_OK);
+    assert(rep.students_loaded == 500 && rep.edges_loaded == 3800);
+    assert(social_get_student(eng2, "23241008", &s) == SOCIAL_OK && s.degree == 47);
+    social_engine_destroy(eng2);
+    remove(tmp_stu);
+    remove(tmp_edge);
+
+    /* 5. 验证 5000 人大规模数据集与 CONTRACT.md 真值一致 */
+    make_data_path(stu_path, sizeof(stu_path), "students_5000.csv");
+    make_data_path(edge_path, sizeof(edge_path), "edges_5000.csv");
+    assert(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+    assert(rep.students_loaded == 5000 && rep.edges_loaded == 40000);
+    assert(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+    assert(n_stu == 5000 && n_edge == 40000);
+    assert(social_get_student(eng, "23261048", &s) == SOCIAL_OK && s.degree == 72);
+    assert(social_get_student(eng, "23262033", &s) == SOCIAL_OK && s.degree == 0);
+
+    /* 6. 脏数据容错验证：BOM、空行、重学号、坏列、自环、重边、悬空边 */
+    const char *dirty_stu = "tmp_dirty_students.csv";
+    const char *dirty_edge = "tmp_dirty_edges.csv";
+    FILE *fs = fopen(dirty_stu, "wb");
+    assert(fs != NULL);
+    fprintf(fs, "\xEF\xBB\xBFid,name,gender,major,grade\r\n");
+    fprintf(fs, "\r\n");
+    fprintf(fs, "A01,张三,M,计算机类,2026\r\n");
+    fprintf(fs, "A02,李四,F,软件工程,2025\r\n");
+    fprintf(fs, "A01,重复,M,计算机类,2026\r\n");
+    fprintf(fs, "A03,坏年级,M,计算机类,not_a_number\r\n");
+    fclose(fs);
+
+    FILE *fe = fopen(dirty_edge, "wb");
+    assert(fe != NULL);
+    fprintf(fe, "u_id,v_id\n");
+    fprintf(fe, "A01,A02\n");
+    fprintf(fe, "A02,A01\n");   /* 重复边 */
+    fprintf(fe, "A01,A01\n");   /* 自环 */
+    fprintf(fe, "A01,GHOST\n"); /* 悬空边 */
+    fclose(fe);
+
+    assert(social_import_csv(eng, dirty_stu, dirty_edge, &rep) == SOCIAL_OK);
+    assert(rep.students_loaded == 2 && rep.students_skipped == 2);
+    assert(rep.edges_loaded == 1);
+    assert(rep.edges_skipped_duplicate == 1);
+    assert(rep.edges_skipped_self_loop == 1);
+    assert(rep.edges_skipped_dangling == 1);
+    remove(dirty_stu);
+    remove(dirty_edge);
+
+    social_engine_destroy(eng);
+}
+
 int main(void) {
     test_store_crud_and_search();
     printf("[test_store_a] SocialStore CRUD tests PASSED (Step A3)\n");
+
+    test_csv_datasets_and_roundtrip();
+    printf("[test_store_a] CSV import/export & 500/5000 tests PASSED (Step A4)\n");
     return 0;
 }
