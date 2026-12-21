@@ -90,13 +90,14 @@ MainWindow::MainWindow(QWidget *parent)
 QString MainWindow::dataDirectory() const {
     const QString appDir = QCoreApplication::applicationDirPath();
     const QStringList candidates = {
-#ifdef SOCIAL_DATA_DIR
-        QString::fromUtf8(SOCIAL_DATA_DIR),
-#endif
-        QDir::currentPath() + QStringLiteral("/data"),
+        // 优先使用可执行文件同级 data/，保证独立绿色发布包完全自包含
         appDir + QStringLiteral("/data"),
+        QDir::currentPath() + QStringLiteral("/data"),
         QDir(appDir + QStringLiteral("/../data")).canonicalPath(),
-        QDir(appDir + QStringLiteral("/../../data")).canonicalPath()
+        QDir(appDir + QStringLiteral("/../../data")).canonicalPath(),
+#ifdef SOCIAL_DATA_DIR
+        QString::fromUtf8(SOCIAL_DATA_DIR)
+#endif
     };
 
     for (const QString &path : candidates) {

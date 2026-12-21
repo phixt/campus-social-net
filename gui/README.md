@@ -34,9 +34,12 @@
 cmake -S . -B cmake-build-msvc -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64 -DSOCIAL_BUILD_GUI=ON
 cmake --build cmake-build-msvc --config Release
 
-# 2. 启动 GUI（临时把 Qt bin 加入 PATH，或用 windeployqt 部署 DLL）
+# 2. 启动 GUI（临时把 Qt bin 加入 PATH，或使用下方一键打包脚本）
 $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
 .\cmake-build-msvc\Release\social_gui.exe
+
+# 3. 一键构建并打包可独立运行的 Windows x64 免安装测试包（含 Qt6 DLL、MSVC CRT 与 data/）
+.\scripts\package_release.ps1 -Version v0.1.0-pre
 ```
 
 > 纯 C 核心独立验证（不依赖 Qt）：
