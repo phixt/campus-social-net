@@ -64,6 +64,7 @@ void social_engine_destroy(SocialEngine *engine) {
     dsu_destroy(&engine->dsu);
     free(engine->stamp_arr);
     free(engine->common_cnt);
+    free(engine->rec_cands);
     free(engine);
 }
 

@@ -31,11 +31,13 @@ struct SocialEngine {
     DSU dsu;
     int dsu_dirty;
 
-    /* 成员 C 维护：时间戳数组（避免推荐算法每次 O(V) memset） */
+    /* 成员 C 维护：时间戳数组与 2-hop 候选复用缓冲（避免推荐算法每次 O(V) 分配或 memset） */
     int *stamp_arr;
     int *common_cnt;
     size_t scratch_cap;
     int stamp_val;
+    int *rec_cands;
+    size_t rec_cand_cap;
 };
 
 /* 供 core 内部复用的小工具函数（实现在 core/social_api.c 或 core/social_store.c） */

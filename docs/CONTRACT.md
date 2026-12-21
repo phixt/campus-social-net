@@ -53,7 +53,7 @@ u_id,v_id
    - `score` 默认填 `(double)common_friends`（便于后续扩展加权策略）。
 2. **排行榜（`social_get_leaderboard`）**：
    - `SOCIAL_RANK_BY_DEGREE`：`degree` **降序**，平局按 `student.id` **升序**；
-   - `SOCIAL_RANK_BY_INFLUENCE`：`influence` **降序**（差值 `< 1e-12` 视为平局），平局按 `student.id` **升序**。
+   - `SOCIAL_RANK_BY_INFLUENCE`：`influence` 按 `1e-12` 精度量化为整数键后 **降序**（确保比较器满足严格弱序传递性），平局按 `student.id` **升序**。
 3. **影响力（`influence`）计算公式约定**：
    - 采用无向图 **20 轮幂迭代 PageRank**（阻尼系数 $d = 0.85$）：
      - 初始每个有效节点 $PR^{(0)}(v) = \frac{1}{N}$（$N$ 为 `active_count`）；
