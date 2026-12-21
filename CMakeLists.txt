@@ -112,8 +112,14 @@ if(SOCIAL_BUILD_GUI)
 
         qt_add_executable(social_gui
             gui/main_gui.cpp
+            gui/SocialGuards.h
+            gui/MainWindow.h
+            gui/MainWindow.cpp
         )
         target_link_libraries(social_gui PRIVATE social_core Qt6::Widgets)
+        target_compile_definitions(social_gui PRIVATE
+            SOCIAL_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+        )
         set_target_properties(social_gui PROPERTIES WIN32_EXECUTABLE ON)
     endif()
 endif()
