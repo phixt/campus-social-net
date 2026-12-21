@@ -84,6 +84,10 @@ static void swap_engine_storage(SocialEngine *a, SocialEngine *b) {
     a->active_count = b->active_count;
     b->active_count = tmp_act;
 
+    int tmp_free = a->free_head;
+    a->free_head = b->free_head;
+    b->free_head = tmp_free;
+
     HashTable tmp_ht = a->id_to_vid;
     a->id_to_vid = b->id_to_vid;
     b->id_to_vid = tmp_ht;

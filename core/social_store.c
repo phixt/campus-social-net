@@ -84,10 +84,20 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
         return SOCIAL_ERR_DUPLICATE;
     }
 
-    if (engine->slot_used >= (size_t)INT_MAX) return SOCIAL_ERR_OOM;
-    if (ensure_student_slot(engine) != 0) return SOCIAL_ERR_OOM;
+    int vid = -1;
+    int reused = 0;
+    int next_free = -1;
 
-    int vid = (int)engine->slot_used;
+    if (engine->free_head >= 0 && (size_t)engine->free_head < engine->slot_used) {
+        vid = engine->free_head;
+        next_free = engine->students[vid].next_free;
+        reused = 1;
+    } else {
+        if (engine->slot_used >= (size_t)INT_MAX) return SOCIAL_ERR_OOM;
+        if (ensure_student_slot(engine) != 0) return SOCIAL_ERR_OOM;
+        vid = (int)engine->slot_used;
+    }
+
     if (adj_ensure_vertex(&engine->graph, vid) != 0) {
         return SOCIAL_ERR_OOM;
     }
@@ -104,8 +114,13 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
     slot->data.grade = stu->grade;
     slot->data.degree = 0;
     slot->active = 1;
+    slot->next_free = -1;
 
-    engine->slot_used++;
+    if (reused) {
+        engine->free_head = next_free;
+    } else {
+        engine->slot_used++;
+    }
     engine->active_count++;
     engine->dsu_dirty = 1;
     return SOCIAL_OK;
@@ -141,10 +156,12 @@ SocialStatus social_remove_student(SocialEngine *engine, const char *student_id)
         return SOCIAL_ERR_NOT_FOUND;
     }
 
-    /* 墓碑删除：移出哈希索引 -> 清空全部关联边 -> 标记 inactive，绝不挪动其他顶点 vid */
+    /* 墓碑删除并挂入 free-list 复用：移出哈希索引 -> 清空全部关联边 -> 标记 inactive，绝不挪动其他顶点 vid */
     ht_remove(&engine->id_to_vid, student_id);
     adj_clear_vertex_edges(&engine->graph, vid);
     engine->students[vid].active = 0;
+    engine->students[vid].next_free = engine->free_head;
+    engine->free_head = vid;
     engine->active_count--;
     engine->dsu_dirty = 1;
     return SOCIAL_OK;

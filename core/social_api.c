@@ -35,6 +35,7 @@ SocialEngine *social_engine_create(void) {
         social_engine_destroy(engine);
         return NULL;
     }
+    engine->free_head = -1;
     engine->dsu_dirty = 1;
     return engine;
 }
@@ -46,6 +47,7 @@ void social_engine_clear(SocialEngine *engine) {
     engine->student_cap = 0;
     engine->slot_used = 0;
     engine->active_count = 0;
+    engine->free_head = -1;
 
     ht_clear(&engine->id_to_vid);
     adj_clear(&engine->graph);

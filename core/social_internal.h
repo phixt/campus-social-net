@@ -15,7 +15,8 @@
 
 typedef struct StudentSlot {
     SocialStudent data;
-    int active; /* 1 = 有效学生；0 = 已删除（墓碑槽位） */
+    int active;    /* 1 = 有效学生；0 = 已删除（墓碑槽位） */
+    int next_free; /* 墓碑空闲链表下一个槽位下标，-1 表示链表尾 */
 } StudentSlot;
 
 struct SocialEngine {
@@ -24,6 +25,7 @@ struct SocialEngine {
     size_t student_cap;     /* students 数组已分配长度 */
     size_t slot_used;       /* 已使用过的最大槽位上界（遍历有效顶点范围 [0, slot_used)） */
     size_t active_count;    /* 当前有效学生总数 */
+    int free_head;          /* 墓碑空闲槽位链表表头（-1 表示无空闲槽位） */
     HashTable id_to_vid;    /* student_id -> vid */
     AdjList graph;          /* 无向好友邻接表 */
 

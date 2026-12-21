@@ -99,9 +99,29 @@ static void test_store_crud_and_search(void) {
     TEST_ASSERT(social_get_student(eng, "25281002", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
     TEST_ASSERT(social_get_student_linear(eng, "26281001", &out_lin) == SOCIAL_ERR_NOT_FOUND);
 
-    /* 删掉后重新加入该学号应成功（新槽位） */
+    /* 删掉后重新加入该学号应成功（复用墓碑槽位且不破坏既有顶点关系） */
     TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_OK);
     TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
+
+    /* 7. 高频增删压力测试：验证墓碑槽位 free-list 复用后增删查、好友边与推荐均稳定 */
+    TEST_ASSERT(social_add_friendship(eng, "25281002", "25281001") == SOCIAL_OK);
+    for (int round = 0; round < 30; ++round) {
+        char id_buf[32];
+        for (int i = 0; i < 40; ++i) {
+            snprintf(id_buf, sizeof(id_buf), "CYC_%d_%d", round, i);
+            SocialStudent tmp = make_stu(id_buf, "循环测试", "M", "软件工程", 2025);
+            TEST_ASSERT(social_add_student(eng, &tmp) == SOCIAL_OK);
+            TEST_ASSERT(social_add_friendship(eng, id_buf, "26281001") == SOCIAL_OK);
+        }
+        for (int i = 0; i < 40; ++i) {
+            snprintf(id_buf, sizeof(id_buf), "CYC_%d_%d", round, i);
+            TEST_ASSERT(social_remove_student(eng, id_buf) == SOCIAL_OK);
+        }
+    }
+    TEST_ASSERT(social_engine_stats(eng, &stu_cnt, &edge_cnt) == SOCIAL_OK);
+    TEST_ASSERT(stu_cnt == 3 && edge_cnt == 1);
+    TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK && out_hash.degree == 0);
+    TEST_ASSERT(social_get_student(eng, "25281002", &out_hash) == SOCIAL_OK && out_hash.degree == 1);
 
     social_engine_destroy(eng);
 }
