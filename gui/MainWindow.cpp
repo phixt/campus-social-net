@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "DataPanel.h"
 #include "GraphCanvas.h"
 
 #include <QAction>
@@ -67,6 +68,7 @@ MainWindow::MainWindow(QWidget *parent)
     }
 
     graphCanvas_->setEngine(engine_.get());
+    dataPanel_->setEngine(engine_.get());
 
     // 启动时若检测到内置 tiny 冒烟数据集，自动载入便于开箱体验
     const QDir dir(dataDirectory());
@@ -242,13 +244,20 @@ void MainWindow::setupCentralLayout() {
     rightTabs_->setObjectName(QStringLiteral("featureTabs"));
     rightTabs_->setMinimumWidth(440);
 
-    rightTabs_->addTab(
-        createPlaceholderTab(
-            QStringLiteral("数据管理与 CRUD（成员 A）"),
-            QStringLiteral("包含 CSV 导入导出、学生检索与分页浏览、学生增删改、好友关系管理。")
-        ),
-        QStringLiteral("数据管理")
-    );
+    dataPanel_ = new DataPanel(this);
+    connect(dataPanel_, &DataPanel::studentSelected, this, [this](const QString &id) {
+        selectedStudentId_ = id;
+        graphCanvas_->selectStudent(id, true);
+        updateSelectionCard();
+    });
+    connect(dataPanel_, &DataPanel::studentFocusRequested, this, [this](const QString &id) {
+        graphCanvas_->focusStudent(id, true);
+    });
+    connect(dataPanel_, &DataPanel::dataMutated, this, &MainWindow::refreshAllViews);
+    connect(dataPanel_, &DataPanel::statusMessage, this, [this](const QString &msg) {
+        statusBar()->showMessage(msg, 5000);
+    });
+    rightTabs_->addTab(dataPanel_, QStringLiteral("数据管理"));
     rightTabs_->addTab(
         createPlaceholderTab(
             QStringLiteral("图分析与动画（成员 B）"),
@@ -500,6 +509,9 @@ void MainWindow::onShowAboutDialog() {
 
 void MainWindow::onStudentSelected(const QString &studentId) {
     selectedStudentId_ = studentId;
+    if (dataPanel_) {
+        dataPanel_->setSelectedStudentId(studentId);
+    }
     updateSelectionCard();
 }
 
@@ -541,6 +553,9 @@ void MainWindow::onHighlightStudentNeighborhood(const QString &studentId) {
 void MainWindow::refreshAllViews(const QString &reason) {
     if (graphCanvas_) {
         graphCanvas_->reloadGraph(true);
+    }
+    if (dataPanel_) {
+        dataPanel_->refresh();
     }
     updateStatsSummary();
     updateSelectionCard();

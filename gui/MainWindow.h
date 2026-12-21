@@ -5,6 +5,7 @@
 #include <QMainWindow>
 #include <QString>
 
+class DataPanel;
 class GraphCanvas;
 class QLabel;
 class QPushButton;
@@ -52,6 +53,7 @@ private:
     QString selectedStudentId_;
 
     GraphCanvas *graphCanvas_ = nullptr;
+    DataPanel *dataPanel_ = nullptr;
     QTabWidget *rightTabs_ = nullptr;
     QLabel *selectionCardLabel_ = nullptr;
     QPushButton *btnSelFocus_ = nullptr;
