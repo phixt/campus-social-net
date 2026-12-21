@@ -4,13 +4,14 @@
 #include <QBrush>
 #include <QComboBox>
 #include <QFont>
+#include <QFontMetricsF>
 #include <QFrame>
 #include <QGraphicsEllipseItem>
+#include <QGraphicsItem>
 #include <QGraphicsLineItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
-#include <QGraphicsSimpleTextItem>
 #include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -54,8 +55,10 @@ class GraphCanvas::CanvasView : public QGraphicsView {
 public:
     explicit CanvasView(QGraphicsScene *scene, GraphCanvas *owner)
         : QGraphicsView(scene, owner), owner_(owner) {
-        setRenderHint(QPainter::Antialiasing, true);
-        setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
+        setRenderHints(
+            QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform
+        );
+        setViewportUpdateMode(QGraphicsView::SmartViewportUpdate);
         setDragMode(QGraphicsView::ScrollHandDrag);
         setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
         setResizeAnchor(QGraphicsView::AnchorViewCenter);
@@ -66,25 +69,111 @@ public:
     double currentZoom() const { return transform().m11(); }
 
     void zoomBy(double factor) {
-        const double nextZoom = currentZoom() * factor;
-        if (nextZoom < 0.08 || nextZoom > 8.0) {
+        const double cur = currentZoom();
+        const double clamped = std::clamp(cur * factor, 0.12, 6.0);
+        const double actualFactor = clamped / std::max(1e-6, cur);
+        if (std::fabs(actualFactor - 1.0) < 1e-4) {
             return;
         }
-        scale(factor, factor);
+        scale(actualFactor, actualFactor);
         if (owner_) {
+            owner_->updateZoomIndicator();
             owner_->updateLabelVisibility();
         }
     }
 
 protected:
     void wheelEvent(QWheelEvent *event) override {
-        const double factor = (event->angleDelta().y() > 0) ? 1.18 : (1.0 / 1.18);
+        const double delta = static_cast<double>(event->angleDelta().y());
+        if (std::fabs(delta) < 1e-3) {
+            event->ignore();
+            return;
+        }
+        // 细腻统一的滚轮步进（兼容高精度触控板与普通鼠标滚轮）
+        const double steps = delta / 120.0;
+        const double factor = std::pow(1.12, steps);
         zoomBy(factor);
         event->accept();
     }
 
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton && !itemAt(event->pos()) && owner_) {
+            owner_->onFitViewClicked();
+            event->accept();
+            return;
+        }
+        QGraphicsView::mouseDoubleClickEvent(event);
+    }
+
 private:
     GraphCanvas *owner_ = nullptr;
+};
+
+/*
+ * 屏幕恒定像素尺寸标签（ItemIgnoresTransformations）：
+ * 无论画布放大或缩小，字体始终保持清晰锐利、不被边线穿过。
+ */
+class GraphCanvas::LabelItem : public QGraphicsItem {
+public:
+    LabelItem(QString text, double nodeRadius)
+        : text_(std::move(text)), nodeRadius_(nodeRadius) {
+        setFlag(QGraphicsItem::ItemIgnoresTransformations, true);
+        setAcceptedMouseButtons(Qt::NoButton);
+        setZValue(25.0);
+        updateGeometry();
+    }
+
+    void setEmphasized(bool emphasized) {
+        if (emphasized_ == emphasized) {
+            return;
+        }
+        emphasized_ = emphasized;
+        prepareGeometryChange();
+        updateGeometry();
+        update();
+    }
+
+    QRectF boundingRect() const override { return pillRect_.adjusted(-1.0, -1.0, 1.0, 1.0); }
+
+    void paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidget *) override {
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+
+        const QColor bg = emphasized_ ? QColor(239, 246, 255, 238) : QColor(255, 255, 255, 212);
+        const QColor border = emphasized_ ? QColor(37, 99, 235, 190) : QColor(203, 213, 225, 175);
+        const QColor fg = emphasized_ ? QColor(QStringLiteral("#1E3A8A")) : QColor(QStringLiteral("#1E293B"));
+
+        painter->setBrush(bg);
+        painter->setPen(QPen(border, emphasized_ ? 1.1 : 0.8));
+        painter->drawRoundedRect(pillRect_, 4.0, 4.0);
+
+        painter->setFont(font_);
+        painter->setPen(fg);
+        painter->drawText(pillRect_, Qt::AlignCenter, text_);
+    }
+
+private:
+    void updateGeometry() {
+        font_ = QFont(QStringLiteral("Microsoft YaHei UI"), emphasized_ ? 9 : 8);
+        font_.setBold(emphasized_);
+        font_.setStyleStrategy(QFont::PreferAntialias);
+
+        const QFontMetricsF fm(font_);
+        const double textW = fm.horizontalAdvance(text_);
+        const double textH = fm.height();
+        const double padX = 5.0;
+        const double padY = 2.0;
+        const double w = textW + padX * 2.0;
+        const double h = textH + padY * 2.0;
+        const double topY = std::max(10.0, nodeRadius_ * 0.72) + 4.0;
+        pillRect_ = QRectF(-w / 2.0, topY, w, h);
+    }
+
+    QString text_;
+    double nodeRadius_ = 10.0;
+    bool emphasized_ = false;
+    QFont font_;
+    QRectF pillRect_;
 };
 
 class GraphCanvas::NodeItem : public QGraphicsEllipseItem {
@@ -151,6 +240,7 @@ void GraphCanvas::setupUi() {
     barLayout->addWidget(modeLbl);
 
     modeCombo_ = new QComboBox(barFrame);
+    modeCombo_->setMinimumWidth(134);
     modeCombo_->addItem(QStringLiteral("自动（推荐）"), static_cast<int>(ViewMode::Auto));
     modeCombo_->addItem(QStringLiteral("全图总览"), static_cast<int>(ViewMode::FullGraph));
     modeCombo_->addItem(QStringLiteral("Ego 焦点子图"), static_cast<int>(ViewMode::EgoNetwork));
@@ -164,7 +254,7 @@ void GraphCanvas::setupUi() {
     hopsSpin_ = new QSpinBox(barFrame);
     hopsSpin_->setRange(1, 2);
     hopsSpin_->setValue(egoHops_);
-    hopsSpin_->setFixedWidth(54);
+    hopsSpin_->setFixedWidth(58);
     connect(hopsSpin_, QOverload<int>::of(&QSpinBox::valueChanged),
             this, &GraphCanvas::onHopsChanged);
     barLayout->addWidget(hopsSpin_);
@@ -183,17 +273,25 @@ void GraphCanvas::setupUi() {
 
     barLayout->addStretch(1);
 
-    auto *btnZoomOut = new QPushButton(QStringLiteral("-"), barFrame);
-    btnZoomOut->setFixedWidth(28);
+    auto *btnZoomOut = new QPushButton(QStringLiteral("−"), barFrame);
+    btnZoomOut->setProperty("compact", true);
+    btnZoomOut->setToolTip(QStringLiteral("缩小画布"));
     connect(btnZoomOut, &QPushButton::clicked, this, &GraphCanvas::onZoomOutClicked);
     barLayout->addWidget(btnZoomOut);
 
+    zoomLabel_ = new QLabel(QStringLiteral("100%"), barFrame);
+    zoomLabel_->setObjectName(QStringLiteral("zoomBadge"));
+    zoomLabel_->setAlignment(Qt::AlignCenter);
+    barLayout->addWidget(zoomLabel_);
+
     auto *btnZoomIn = new QPushButton(QStringLiteral("+"), barFrame);
-    btnZoomIn->setFixedWidth(28);
+    btnZoomIn->setProperty("compact", true);
+    btnZoomIn->setToolTip(QStringLiteral("放大画布"));
     connect(btnZoomIn, &QPushButton::clicked, this, &GraphCanvas::onZoomInClicked);
     barLayout->addWidget(btnZoomIn);
 
     auto *btnFit = new QPushButton(QStringLiteral("适应窗口"), barFrame);
+    btnFit->setToolTip(QStringLiteral("重置视野以完整显示当前图（双击画布空白处也可触发）"));
     connect(btnFit, &QPushButton::clicked, this, &GraphCanvas::onFitViewClicked);
     barLayout->addWidget(btnFit);
 
@@ -650,6 +748,7 @@ void GraphCanvas::computeEgoConcentricLayout() {
 
 void GraphCanvas::rebuildSceneItems() {
     scene_->clear();
+    maxVisibleDegree_ = 0;
 
     // Ego 模式下绘制同心圆辅助参考圈
     if (activeMode_ == ViewMode::EgoNetwork && !nodes_.isEmpty()) {
@@ -664,6 +763,7 @@ void GraphCanvas::rebuildSceneItems() {
             }
         }
         QPen ringPen(QColor(QStringLiteral("#CBD5E1")), 1.1, Qt::DashLine);
+        ringPen.setCosmetic(true);
         if (maxR1 > 10.0) {
             auto *c1 = scene_->addEllipse(-maxR1, -maxR1, maxR1 * 2.0, maxR1 * 2.0, ringPen);
             c1->setZValue(-10.0);
@@ -674,24 +774,25 @@ void GraphCanvas::rebuildSceneItems() {
         }
     }
 
-    // 边图元
+    // 边图元（使用 Cosmetic 细线保证任意缩放级别下视觉粗细均匀清晰）
     const bool denseGraph = edges_.size() > 350;
+    QPen baseEdgePen(
+        denseGraph ? QColor(148, 163, 184, 52) : QColor(148, 163, 184, 155),
+        denseGraph ? 0.9 : 1.3
+    );
+    baseEdgePen.setCosmetic(true);
+
     for (RenderEdge &re : edges_) {
         const QPointF &p1 = nodes_[re.uIdx].pos;
         const QPointF &p2 = nodes_[re.vIdx].pos;
-        auto *line = scene_->addLine(QLineF(p1, p2));
+        auto *line = scene_->addLine(QLineF(p1, p2), baseEdgePen);
         line->setZValue(1.0);
-        if (denseGraph) {
-            line->setPen(QPen(QColor(148, 163, 184, 48), 0.8));
-        } else {
-            line->setPen(QPen(QColor(148, 163, 184, 150), 1.3));
-        }
         re.item = line;
     }
 
-    // 节点与标签图元
-    QFont labelFont(QStringLiteral("Microsoft YaHei UI"), 8);
+    // 节点与屏幕恒定字号标签图元
     for (RenderNode &rn : nodes_) {
+        maxVisibleDegree_ = std::max(maxVisibleDegree_, rn.student.degree);
         const QString idStr = social_gui::fromUtf8(rn.student.id);
         const QString nameStr = social_gui::fromUtf8(rn.student.name);
         const QString majorStr = social_gui::fromUtf8(rn.student.major);
@@ -711,13 +812,11 @@ void GraphCanvas::rebuildSceneItems() {
         scene_->addItem(item);
         rn.item = item;
 
-        auto *lbl = scene_->addSimpleText(
-            QStringLiteral("%1").arg(nodes_.size() <= 40 ? (idStr + QLatin1Char(' ') + nameStr) : nameStr),
-            labelFont
-        );
-        lbl->setBrush(QBrush(QColor(QStringLiteral("#334155"))));
-        lbl->setPos(rn.pos.x() + radius + 3.0, rn.pos.y() - 7.0);
-        lbl->setZValue(20.0);
+        const QString labelText =
+            (nodes_.size() <= 40) ? (idStr + QLatin1Char(' ') + nameStr) : nameStr;
+        auto *lbl = new LabelItem(labelText, radius);
+        lbl->setPos(rn.pos);
+        scene_->addItem(lbl);
         rn.labelItem = lbl;
     }
 
@@ -725,7 +824,7 @@ void GraphCanvas::rebuildSceneItems() {
     if (!bounds.isValid()) {
         bounds = QRectF(-200, -200, 400, 400);
     }
-    scene_->setSceneRect(bounds.adjusted(-90, -90, 90, 90));
+    scene_->setSceneRect(bounds.adjusted(-110, -110, 110, 110));
     updateLabelVisibility();
 }
 
@@ -734,6 +833,12 @@ void GraphCanvas::refreshItemStyles() {
     const bool hasAnyHighlight =
         !firstDegreeSet_.isEmpty() || !secondDegreeSet_.isEmpty() || !recommendedSet_.isEmpty() ||
         !pathNodeSet_.isEmpty() || !traceWaveNodeDepth_.empty();
+
+    auto makeCosmeticPen = [](const QColor &color, double width) {
+        QPen pen(color, width);
+        pen.setCosmetic(true);
+        return pen;
+    };
 
     // 刷新边样式
     for (const RenderEdge &re : edges_) {
@@ -745,20 +850,20 @@ void GraphCanvas::refreshItemStyles() {
         const QString key = canonicalEdgeKey(uId, vId);
 
         if (pathEdgeKeys_.contains(key)) {
-            re.item->setPen(QPen(QColor(QStringLiteral("#DC2626")), 3.4));
+            re.item->setPen(makeCosmeticPen(QColor(QStringLiteral("#DC2626")), 3.2));
             re.item->setZValue(8.0);
         } else if (traceWaveEdgeKeys_.contains(key)) {
-            re.item->setPen(QPen(QColor(QStringLiteral("#F97316")), 2.3));
+            re.item->setPen(makeCosmeticPen(QColor(QStringLiteral("#F97316")), 2.3));
             re.item->setZValue(6.0);
         } else if (traceVisitedEdgeKeys_.contains(key)) {
-            re.item->setPen(QPen(QColor(59, 130, 246, 175), 1.8));
+            re.item->setPen(makeCosmeticPen(QColor(59, 130, 246, 185), 1.8));
             re.item->setZValue(5.0);
         } else if (!selectedId_.isEmpty() && (uId == selectedId_ || vId == selectedId_)) {
-            re.item->setPen(QPen(QColor(37, 99, 235, 210), 2.1));
+            re.item->setPen(makeCosmeticPen(QColor(37, 99, 235, 220), 2.1));
             re.item->setZValue(4.0);
         } else {
-            const int alpha = denseGraph ? (hasAnyHighlight ? 22 : 42) : (hasAnyHighlight ? 55 : 140);
-            re.item->setPen(QPen(QColor(148, 163, 184, alpha), denseGraph ? 0.8 : 1.2));
+            const int alpha = denseGraph ? (hasAnyHighlight ? 22 : 48) : (hasAnyHighlight ? 58 : 145);
+            re.item->setPen(makeCosmeticPen(QColor(148, 163, 184, alpha), denseGraph ? 0.85 : 1.25));
             re.item->setZValue(1.0);
         }
     }
@@ -847,7 +952,8 @@ void GraphCanvas::refreshItemStyles() {
 
 void GraphCanvas::updateLabelVisibility() {
     const double zoom = view_ ? view_->currentZoom() : 1.0;
-    const bool dense = nodes_.size() > 60;
+    const bool smallGraph = nodes_.size() <= 45;
+    const int hubDegreeThreshold = std::max(8, static_cast<int>(std::ceil(maxVisibleDegree_ * 0.72)));
 
     for (const RenderNode &rn : nodes_) {
         if (!rn.labelItem) {
@@ -858,12 +964,23 @@ void GraphCanvas::updateLabelVisibility() {
             continue;
         }
         const QString idStr = social_gui::fromUtf8(rn.student.id);
-        const bool alwaysShow =
+        const bool isEmphasized =
             (idStr == selectedId_) || (idStr == egoCenterId_) || (idStr == highlightAnchorId_) ||
-            pathNodeSet_.contains(idStr) || recommendedSet_.contains(idStr) ||
-            (activeMode_ == ViewMode::EgoNetwork && rn.hop <= 1 && nodes_.size() <= 140);
-        const bool showByZoom = !dense || zoom >= 0.72;
-        rn.labelItem->setVisible(alwaysShow || showByZoom);
+            pathNodeSet_.contains(idStr) || recommendedSet_.contains(idStr);
+        const bool isTier1Core =
+            (activeMode_ == ViewMode::EgoNetwork && rn.hop <= 1 && nodes_.size() <= 140) ||
+            (rn.student.degree >= hubDegreeThreshold && zoom >= 0.48);
+        const bool isTier2All = smallGraph || (zoom >= 0.88);
+
+        rn.labelItem->setEmphasized(isEmphasized);
+        rn.labelItem->setVisible(isEmphasized || isTier1Core || isTier2All);
+    }
+}
+
+void GraphCanvas::updateZoomIndicator() {
+    if (zoomLabel_ && view_) {
+        const int pct = static_cast<int>(std::round(view_->currentZoom() * 100.0));
+        zoomLabel_->setText(QStringLiteral("%1%").arg(pct));
     }
 }
 
@@ -1121,20 +1238,21 @@ void GraphCanvas::onFitViewClicked() {
     }
     const QRectF bounds = scene_->itemsBoundingRect();
     if (bounds.isValid() && !bounds.isEmpty()) {
-        view_->fitInView(bounds.adjusted(-45, -45, 45, 45), Qt::KeepAspectRatio);
+        view_->fitInView(bounds.adjusted(-55, -55, 55, 55), Qt::KeepAspectRatio);
+        updateZoomIndicator();
         updateLabelVisibility();
     }
 }
 
 void GraphCanvas::onZoomInClicked() {
     if (view_) {
-        view_->zoomBy(1.25);
+        view_->zoomBy(1.18);
     }
 }
 
 void GraphCanvas::onZoomOutClicked() {
     if (view_) {
-        view_->zoomBy(1.0 / 1.25);
+        view_->zoomBy(1.0 / 1.18);
     }
 }
 

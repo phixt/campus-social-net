@@ -96,13 +96,14 @@ private slots:
 private:
     class CanvasView;
     class NodeItem;
+    class LabelItem;
 
     struct RenderNode {
         SocialStudent student{};
         QPointF pos;
         int hop = -1; // Ego 模式：0=中心, 1=1度, 2=2度, 3=路径补充
         NodeItem *item = nullptr;
-        QGraphicsSimpleTextItem *labelItem = nullptr;
+        LabelItem *labelItem = nullptr;
     };
 
     struct RenderEdge {
@@ -122,6 +123,7 @@ private:
     void rebuildSceneItems();
     void refreshItemStyles();
     void updateLabelVisibility();
+    void updateZoomIndicator();
     void updateLegendAndBanner();
     void showNodeContextMenu(const QString &studentId, const QPoint &globalPos);
     void handleNodeClicked(const QString &studentId);
@@ -136,6 +138,7 @@ private:
     ViewMode activeMode_ = ViewMode::FullGraph;
     int egoHops_ = 2;
     bool labelsEnabled_ = true;
+    int maxVisibleDegree_ = 0;
 
     QString egoCenterId_;
     QString selectedId_;
@@ -164,6 +167,7 @@ private:
     QLabel *centerHintLabel_ = nullptr;
     QPushButton *btnFocusSelected_ = nullptr;
     QPushButton *btnToggleLabels_ = nullptr;
+    QLabel *zoomLabel_ = nullptr;
     QLabel *bannerLabel_ = nullptr;
     QLabel *legendLabel_ = nullptr;
     QGraphicsScene *scene_ = nullptr;
