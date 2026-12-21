@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include "GraphCanvas.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
@@ -13,6 +15,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSet>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -20,8 +23,6 @@
 #include <QVBoxLayout>
 
 namespace {
-
-constexpr size_t kLargeGraphThreshold = 600;
 
 QString formatImportReport(const QString &label, const SocialImportReport &rep) {
     return QStringLiteral(
@@ -48,8 +49,8 @@ MainWindow::MainWindow(QWidget *parent)
       engine_(social_engine_create()),
       currentDatasetLabel_(QStringLiteral("空数据集")) {
     setWindowTitle(QStringLiteral("校园社交网络分析与好友推荐系统"));
-    resize(1380, 860);
-    setMinimumSize(1080, 700);
+    resize(1420, 880);
+    setMinimumSize(1100, 720);
 
     setupMenuBar();
     setupToolBar();
@@ -64,6 +65,8 @@ MainWindow::MainWindow(QWidget *parent)
         );
         return;
     }
+
+    graphCanvas_->setEngine(engine_.get());
 
     // 启动时若检测到内置 tiny 冒烟数据集，自动载入便于开箱体验
     const QDir dir(dataDirectory());
@@ -139,17 +142,14 @@ void MainWindow::setupToolBar() {
     toolbar->addWidget(titleLbl);
 
     auto *btnTiny = new QPushButton(QStringLiteral("Tiny (14人)"), this);
-    btnTiny->setProperty("variant", QStringLiteral("toolbar"));
     connect(btnTiny, &QPushButton::clicked, this, &MainWindow::onQuickLoadTiny);
     toolbar->addWidget(btnTiny);
 
     auto *btn500 = new QPushButton(QStringLiteral("500人 标准集"), this);
-    btn500->setProperty("variant", QStringLiteral("toolbar"));
     connect(btn500, &QPushButton::clicked, this, &MainWindow::onQuickLoad500);
     toolbar->addWidget(btn500);
 
     auto *btn5000 = new QPushButton(QStringLiteral("5000人 规模集"), this);
-    btn5000->setProperty("variant", QStringLiteral("toolbar"));
     connect(btn5000, &QPushButton::clicked, this, &MainWindow::onQuickLoad5000);
     toolbar->addWidget(btn5000);
 
@@ -161,7 +161,6 @@ void MainWindow::setupToolBar() {
     toolbar->addWidget(btnImport);
 
     auto *btnExport = new QPushButton(QStringLiteral("导出 CSV"), this);
-    btnExport->setProperty("variant", QStringLiteral("toolbar"));
     connect(btnExport, &QPushButton::clicked, this, &MainWindow::onExportCsvDialog);
     toolbar->addWidget(btnExport);
 
@@ -188,43 +187,60 @@ void MainWindow::setupCentralLayout() {
     auto *splitter = new QSplitter(Qt::Horizontal, central);
     splitter->setChildrenCollapsible(false);
 
-    // 左侧：关系图画布区 + 底部选中节点详情摘要条
+    // 左侧：关系图画布 + 底部选中节点详情摘要条
     auto *leftContainer = new QWidget(splitter);
     auto *leftLayout = new QVBoxLayout(leftContainer);
     leftLayout->setContentsMargins(0, 0, 4, 0);
     leftLayout->setSpacing(8);
 
-    auto *canvasCard = new QFrame(leftContainer);
-    canvasCard->setObjectName(QStringLiteral("panelCard"));
-    auto *canvasLayout = new QVBoxLayout(canvasCard);
-    canvasLayout->setContentsMargins(16, 16, 16, 16);
-
-    canvasPlaceholderLabel_ = new QLabel(
-        QStringLiteral("关系图可视化画布区域\n（将在下一步接入全图布局、5000人 Ego 子图与 Trace 动画）"),
-        canvasCard
-    );
-    canvasPlaceholderLabel_->setAlignment(Qt::AlignCenter);
-    canvasPlaceholderLabel_->setObjectName(QStringLiteral("placeholderLabel"));
-    canvasLayout->addWidget(canvasPlaceholderLabel_, 1);
-
-    leftLayout->addWidget(canvasCard, 1);
+    graphCanvas_ = new GraphCanvas(leftContainer);
+    connect(graphCanvas_, &GraphCanvas::studentSelected, this, &MainWindow::onStudentSelected);
+    connect(graphCanvas_, &GraphCanvas::requestHighlightNeighborhood,
+            this, &MainWindow::onHighlightStudentNeighborhood);
+    connect(graphCanvas_, &GraphCanvas::viewSummaryChanged, this, [this](const QString &summary) {
+        if (modeStatusLabel_) {
+            modeStatusLabel_->setText(summary);
+        }
+    });
+    leftLayout->addWidget(graphCanvas_, 1);
 
     auto *selectionCard = new QFrame(leftContainer);
     selectionCard->setObjectName(QStringLiteral("selectionCard"));
     auto *selLayout = new QHBoxLayout(selectionCard);
     selLayout->setContentsMargins(12, 8, 12, 8);
+    selLayout->setSpacing(8);
+
     selectionCardLabel_ = new QLabel(
-        QStringLiteral("未选中学生节点。提示：加载数据集后可在画布点击节点或右侧检索定位。"),
+        QStringLiteral("未选中学生节点。提示：点击画布中的节点可查看详情与快捷操作。"),
         selectionCard
     );
     selectionCardLabel_->setWordWrap(true);
-    selLayout->addWidget(selectionCardLabel_);
+    selLayout->addWidget(selectionCardLabel_, 1);
+
+    btnSelFocus_ = new QPushButton(QStringLiteral("设为 Ego 中心"), selectionCard);
+    btnSelFocus_->setEnabled(false);
+    connect(btnSelFocus_, &QPushButton::clicked, this, [this]() {
+        if (!selectedStudentId_.isEmpty()) {
+            graphCanvas_->focusStudent(selectedStudentId_, true);
+        }
+    });
+    selLayout->addWidget(btnSelFocus_, 0);
+
+    btnSelNeighbors_ = new QPushButton(QStringLiteral("高亮 1/2 度好友"), selectionCard);
+    btnSelNeighbors_->setEnabled(false);
+    connect(btnSelNeighbors_, &QPushButton::clicked, this, [this]() {
+        if (!selectedStudentId_.isEmpty()) {
+            onHighlightStudentNeighborhood(selectedStudentId_);
+        }
+    });
+    selLayout->addWidget(btnSelNeighbors_, 0);
+
     leftLayout->addWidget(selectionCard, 0);
 
     // 右侧：按三人职责划分的三大功能面板
     rightTabs_ = new QTabWidget(splitter);
     rightTabs_->setObjectName(QStringLiteral("featureTabs"));
-    rightTabs_->setMinimumWidth(420);
+    rightTabs_->setMinimumWidth(440);
 
     rightTabs_->addTab(
         createPlaceholderTab(
@@ -252,7 +268,7 @@ void MainWindow::setupCentralLayout() {
     splitter->addWidget(rightTabs_);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
-    splitter->setSizes({820, 520});
+    splitter->setSizes({860, 520});
 
     rootLayout->addWidget(splitter, 1);
     setCentralWidget(central);
@@ -342,6 +358,10 @@ bool MainWindow::importCsvFiles(
 
     currentDatasetLabel_ = label;
     selectedStudentId_.clear();
+    graphCanvas_->clearHighlights();
+    graphCanvas_->clearCommunityColoring();
+    graphCanvas_->setViewMode(GraphCanvas::ViewMode::Auto);
+
     refreshAllViews(
         QStringLiteral("已导入 %1（学生 %2，无向边 %3）")
             .arg(label)
@@ -456,6 +476,8 @@ void MainWindow::onClearEngine() {
     social_engine_clear(engine_.get());
     currentDatasetLabel_ = QStringLiteral("空数据集");
     selectedStudentId_.clear();
+    graphCanvas_->clearHighlights();
+    graphCanvas_->clearCommunityColoring();
     refreshAllViews(QStringLiteral("已清空所有数据"));
 }
 
@@ -476,8 +498,52 @@ void MainWindow::onShowAboutDialog() {
     );
 }
 
+void MainWindow::onStudentSelected(const QString &studentId) {
+    selectedStudentId_ = studentId;
+    updateSelectionCard();
+}
+
+void MainWindow::onHighlightStudentNeighborhood(const QString &studentId) {
+    if (!engine_ || studentId.isEmpty()) {
+        return;
+    }
+    const QByteArray idBytes = studentId.toUtf8();
+    social_gui::StudentListGuard f1;
+    social_gui::StudentListGuard f2;
+
+    if (social_get_friends(engine_.get(), idBytes.constData(), f1.ptr()) != SOCIAL_OK) {
+        return;
+    }
+    if (social_get_second_degree_friends(engine_.get(), idBytes.constData(), f2.ptr()) != SOCIAL_OK) {
+        return;
+    }
+
+    QSet<QString> s1;
+    for (size_t i = 0; i < f1->count; ++i) {
+        s1.insert(social_gui::fromUtf8(f1->items[i].id));
+    }
+    QSet<QString> s2;
+    for (size_t i = 0; i < f2->count; ++i) {
+        s2.insert(social_gui::fromUtf8(f2->items[i].id));
+    }
+
+    graphCanvas_->focusStudent(studentId, true);
+    graphCanvas_->setFriendHighlights(studentId, s1, s2);
+    statusBar()->showMessage(
+        QStringLiteral("已高亮 %1 的 1 度好友（%2 人）与 2 度好友（%3 人）")
+            .arg(studentId)
+            .arg(f1->count)
+            .arg(f2->count),
+        5000
+    );
+}
+
 void MainWindow::refreshAllViews(const QString &reason) {
+    if (graphCanvas_) {
+        graphCanvas_->reloadGraph(true);
+    }
     updateStatsSummary();
+    updateSelectionCard();
     if (!reason.isEmpty()) {
         statusBar()->showMessage(reason, 5000);
     }
@@ -489,11 +555,6 @@ void MainWindow::updateStatsSummary() {
     if (engine_) {
         social_engine_stats(engine_.get(), &studentCount, &edgeCount);
     }
-
-    const bool isLarge = studentCount > kLargeGraphThreshold;
-    const QString modeText = isLarge
-                                 ? QStringLiteral("Ego 焦点子图模式（大规模防卡顿）")
-                                 : QStringLiteral("全图总览模式");
 
     if (datasetBadgeLabel_) {
         datasetBadgeLabel_->setText(
@@ -508,16 +569,40 @@ void MainWindow::updateStatsSummary() {
             QStringLiteral("学生：%1  |  好友边：%2").arg(studentCount).arg(edgeCount)
         );
     }
-    if (modeStatusLabel_) {
-        modeStatusLabel_->setText(QStringLiteral("视图模式：%1").arg(modeText));
+    if (modeStatusLabel_ && graphCanvas_) {
+        modeStatusLabel_->setText(graphCanvas_->currentModeSummary());
     }
-    if (canvasPlaceholderLabel_) {
-        canvasPlaceholderLabel_->setText(
-            QStringLiteral("纯 C11 核心连接正常\n当前数据集：%1（学生 %2 人，关系边 %3 条）\n推荐视图：%4")
-                .arg(currentDatasetLabel_)
-                .arg(studentCount)
-                .arg(edgeCount)
-                .arg(modeText)
+}
+
+void MainWindow::updateSelectionCard() {
+    if (!engine_ || selectedStudentId_.isEmpty()) {
+        selectionCardLabel_->setText(
+            QStringLiteral("未选中学生节点。提示：点击画布节点查看详情，双击可设为 Ego 焦点中心。")
         );
+        btnSelFocus_->setEnabled(false);
+        btnSelNeighbors_->setEnabled(false);
+        return;
     }
+
+    SocialStudent stu{};
+    const QByteArray bytes = selectedStudentId_.toUtf8();
+    if (social_get_student(engine_.get(), bytes.constData(), &stu) != SOCIAL_OK) {
+        selectedStudentId_.clear();
+        selectionCardLabel_->setText(QStringLiteral("所选节点已不存在。"));
+        btnSelFocus_->setEnabled(false);
+        btnSelNeighbors_->setEnabled(false);
+        return;
+    }
+
+    selectionCardLabel_->setText(
+        QStringLiteral("<b>%1</b>（%2） · %3 · %4 级 · 性别：%5 · 当前好友数：<b>%6</b>")
+            .arg(social_gui::fromUtf8(stu.name))
+            .arg(social_gui::fromUtf8(stu.id))
+            .arg(social_gui::fromUtf8(stu.major))
+            .arg(stu.grade)
+            .arg(social_gui::fromUtf8(stu.gender))
+            .arg(stu.degree)
+    );
+    btnSelFocus_->setEnabled(true);
+    btnSelNeighbors_->setEnabled(true);
 }

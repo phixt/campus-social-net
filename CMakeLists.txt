@@ -115,6 +115,8 @@ if(SOCIAL_BUILD_GUI)
             gui/SocialGuards.h
             gui/MainWindow.h
             gui/MainWindow.cpp
+            gui/GraphCanvas.h
+            gui/GraphCanvas.cpp
         )
         target_link_libraries(social_gui PRIVATE social_core Qt6::Widgets)
         target_compile_definitions(social_gui PRIVATE

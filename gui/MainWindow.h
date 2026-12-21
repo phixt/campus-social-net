@@ -5,7 +5,9 @@
 #include <QMainWindow>
 #include <QString>
 
+class GraphCanvas;
 class QLabel;
+class QPushButton;
 class QTabWidget;
 class QWidget;
 
@@ -17,6 +19,7 @@ public:
     ~MainWindow() override = default;
 
     SocialEngine *engine() const { return engine_.get(); }
+    GraphCanvas *graphCanvas() const { return graphCanvas_; }
     QString dataDirectory() const;
 
     bool loadPresetDataset(const QString &tag);
@@ -31,6 +34,8 @@ public slots:
     void onExportCsvDialog();
     void onClearEngine();
     void onShowAboutDialog();
+    void onStudentSelected(const QString &studentId);
+    void onHighlightStudentNeighborhood(const QString &studentId);
     void refreshAllViews(const QString &reason = QString());
 
 private:
@@ -39,15 +44,18 @@ private:
     void setupCentralLayout();
     void setupStatusBar();
     void updateStatsSummary();
+    void updateSelectionCard();
     QWidget *createPlaceholderTab(const QString &title, const QString &desc);
 
     social_gui::EngineGuard engine_;
     QString currentDatasetLabel_;
     QString selectedStudentId_;
 
+    GraphCanvas *graphCanvas_ = nullptr;
     QTabWidget *rightTabs_ = nullptr;
-    QLabel *canvasPlaceholderLabel_ = nullptr;
     QLabel *selectionCardLabel_ = nullptr;
+    QPushButton *btnSelFocus_ = nullptr;
+    QPushButton *btnSelNeighbors_ = nullptr;
     QLabel *datasetBadgeLabel_ = nullptr;
     QLabel *statsStatusLabel_ = nullptr;
     QLabel *modeStatusLabel_ = nullptr;
