@@ -13,6 +13,9 @@
  * 目的：让 A/B/C 三人并行开发各自 .c 文件而不互相阻塞
  * ========================================================================== */
 
+#define SOCIAL_MIN_GRADE 1900
+#define SOCIAL_MAX_GRADE 2100
+
 typedef struct StudentSlot {
     SocialStudent data;
     int active;    /* 1 = 有效学生；0 = 已删除（墓碑槽位） */

@@ -64,6 +64,22 @@ static void test_store_crud_and_search(void) {
     TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_OK);
     TEST_ASSERT(social_add_student(eng, &s1) == SOCIAL_ERR_DUPLICATE);
     TEST_ASSERT(social_add_student(eng, &bad) == SOCIAL_ERR_INVALID_ARG);
+    {
+        SocialStudent bad_empty_name = make_stu("26289901", "", "M", "计算机类", 2026);
+        SocialStudent bad_ws_name = make_stu("26289902", "   ", "M", "计算机类", 2026);
+        SocialStudent bad_empty_gender = make_stu("26289903", "测试", "", "计算机类", 2026);
+        SocialStudent bad_empty_major = make_stu("26289904", "测试", "M", "", 2026);
+        SocialStudent bad_neg_grade = make_stu("26289905", "测试", "M", "计算机类", -1);
+        SocialStudent bad_zero_grade = make_stu("26289906", "测试", "M", "计算机类", 0);
+        SocialStudent bad_huge_grade = make_stu("26289907", "测试", "M", "计算机类", 999999);
+        TEST_ASSERT(social_add_student(eng, &bad_empty_name) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_ws_name) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_empty_gender) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_empty_major) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_neg_grade) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_zero_grade) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_add_student(eng, &bad_huge_grade) == SOCIAL_ERR_INVALID_ARG);
+    }
     TEST_ASSERT(social_add_student(eng, &s2) == SOCIAL_OK);
     TEST_ASSERT(social_add_student(eng, &s3) == SOCIAL_OK);
 
@@ -90,7 +106,13 @@ static void test_store_crud_and_search(void) {
     TEST_ASSERT(out_hash.degree == 2 && out_lin.degree == 2);
     TEST_ASSERT(social_get_student_linear(eng, "nonexistent", &out_lin) == SOCIAL_ERR_NOT_FOUND);
 
-    /* 4. 更新学生信息不破坏原有好友关系 */
+    /* 4. 更新学生信息不破坏原有好友关系，且同样拦截非法字段与越界年级 */
+    {
+        SocialStudent bad_upd_grade = make_stu("26281001", "崔文博", "M", "人工智能", -2026);
+        SocialStudent bad_upd_name = make_stu("26281001", "", "M", "人工智能", 2026);
+        TEST_ASSERT(social_update_student(eng, &bad_upd_grade) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_update_student(eng, &bad_upd_name) == SOCIAL_ERR_INVALID_ARG);
+    }
     SocialStudent s1_mod = make_stu("26281001", "崔文博", "M", "人工智能", 2026);
     TEST_ASSERT(social_update_student(eng, &s1_mod) == SOCIAL_OK);
     TEST_ASSERT(social_get_student(eng, "26281001", &out_hash) == SOCIAL_OK);
@@ -226,6 +248,9 @@ static void test_csv_datasets_and_roundtrip(void) {
     fprintf(fs, "A02,李四,F,软件工程,2025\r\n");
     fprintf(fs, "A01,重复,M,计算机类,2026\r\n");
     fprintf(fs, "A03,坏年级,M,计算机类,not_a_number\r\n");
+    fprintf(fs, "A04,越界零年级,M,计算机类,0\r\n");
+    fprintf(fs, "A05,越界大年级,M,计算机类,999999\r\n");
+    fprintf(fs, "A06,,M,计算机类,2026\r\n");
     fclose(fs);
 
     FILE *fe = fopen(dirty_edge, "wb");
@@ -238,7 +263,7 @@ static void test_csv_datasets_and_roundtrip(void) {
     fclose(fe);
 
     TEST_ASSERT(social_import_csv(eng, dirty_stu, dirty_edge, &rep) == SOCIAL_OK);
-    TEST_ASSERT(rep.students_loaded == 2 && rep.students_skipped == 2);
+    TEST_ASSERT(rep.students_loaded == 2 && rep.students_skipped == 5);
     TEST_ASSERT(rep.edges_loaded == 1);
     TEST_ASSERT(rep.edges_skipped_duplicate == 1);
     TEST_ASSERT(rep.edges_skipped_self_loop == 1);

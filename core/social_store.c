@@ -20,13 +20,19 @@ static int is_valid_student_id(const char *id) {
     return 1;
 }
 
-/* 文本字段合法性校验：不含逗号与换行，保证 CSV 导出后再导入无损还原 */
-static int is_valid_text_field(const char *s) {
-    if (!s) return 1;
+/* 必填文本字段合法性校验：非空、非全空白，且不含逗号与换行（保证 CSV 导出后再导入无损还原） */
+static int is_valid_required_text_field(const char *s) {
+    int has_visible = 0;
+    if (!s || s[0] == '\0') return 0;
     for (const char *p = s; *p != '\0'; ++p) {
         if (*p == ',' || *p == '\r' || *p == '\n') return 0;
+        if (*p != ' ' && *p != '\t') has_visible = 1;
     }
-    return 1;
+    return has_visible;
+}
+
+static int is_valid_grade(int grade) {
+    return grade >= SOCIAL_MIN_GRADE && grade <= SOCIAL_MAX_GRADE;
 }
 
 static int ensure_student_slot(SocialEngine *engine) {
@@ -59,9 +65,10 @@ static int cmp_student_by_id(const void *a, const void *b) {
 SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
     if (!is_valid_student_id(stu->id) ||
-        !is_valid_text_field(stu->name) ||
-        !is_valid_text_field(stu->gender) ||
-        !is_valid_text_field(stu->major)) {
+        !is_valid_required_text_field(stu->name) ||
+        !is_valid_required_text_field(stu->gender) ||
+        !is_valid_required_text_field(stu->major) ||
+        !is_valid_grade(stu->grade)) {
         return SOCIAL_ERR_INVALID_ARG;
     }
 
@@ -115,9 +122,10 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
 SocialStatus social_update_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
     if (!is_valid_student_id(stu->id) ||
-        !is_valid_text_field(stu->name) ||
-        !is_valid_text_field(stu->gender) ||
-        !is_valid_text_field(stu->major)) {
+        !is_valid_required_text_field(stu->name) ||
+        !is_valid_required_text_field(stu->gender) ||
+        !is_valid_required_text_field(stu->major) ||
+        !is_valid_grade(stu->grade)) {
         return SOCIAL_ERR_INVALID_ARG;
     }
 

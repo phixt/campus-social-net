@@ -56,12 +56,12 @@ static int split_csv_fields(char *line, char **cols, int max_cols) {
     return count;
 }
 
-static int parse_int_strict(const char *s, int *out_val) {
+static int parse_grade_strict(const char *s, int *out_val) {
     if (!s || s[0] == '\0') return 0;
     char *endptr = NULL;
     long v = strtol(s, &endptr, 10);
     if (endptr == s || *endptr != '\0') return 0;
-    if (v < 0 || v > 999999) return 0;
+    if (v < SOCIAL_MIN_GRADE || v > SOCIAL_MAX_GRADE) return 0;
     *out_val = (int)v;
     return 1;
 }
@@ -177,7 +177,7 @@ SocialStatus social_import_csv(
 
         int grade = 0;
         if (ncols != 5 || strlen(cols[0]) >= SOCIAL_MAX_ID_LEN ||
-            !parse_int_strict(cols[4], &grade)) {
+            !parse_grade_strict(cols[4], &grade)) {
             report.students_skipped++;
             continue;
         }
@@ -246,6 +246,9 @@ SocialStatus social_import_csv(
             fclose(fs);
             fclose(fe);
             return SOCIAL_ERR_OOM;
+        } else {
+            /* 冻结的 SocialImportReport ABI 无独立 malformed 计数，归并计入跳过项避免静默吞错 */
+            report.edges_skipped_dangling++;
         }
     }
 
@@ -305,7 +308,7 @@ SocialStatus social_export_csv(
     }
 
     int io_err = (ferror(fs) || ferror(fe));
-    fclose(fs);
-    fclose(fe);
+    if (fclose(fs) != 0) io_err = 1;
+    if (fclose(fe) != 0) io_err = 1;
     return io_err ? SOCIAL_ERR_IO : SOCIAL_OK;
 }
