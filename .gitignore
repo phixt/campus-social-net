@@ -66,3 +66,14 @@ report/private
 # OS junk
 .DS_Store
 Thumbs.db
+
+# Node / Rust / Tauri / Android build artifacts
+node_modules/
+target/
+tauri-app/dist/
+tauri-app/src-tauri/target/
+tauri-app/src-tauri/gen/
+.gradle/
+*.apk
+*.aab
+*.local
