@@ -594,6 +594,15 @@ void RecommendPanel::setSelectedStudentId(const QString &studentId) {
     }
 }
 
+void RecommendPanel::onDatasetReset() {
+    lastRecommendTargetId_.clear();
+    recTable_->setRowCount(0);
+    recSummaryLabel_->setText(
+        QStringLiteral("基于时间戳二度计数 + 大小 K 小根堆推荐共同好友最多的潜在好友。")
+    );
+    recVerifyLabel_->clear();
+}
+
 void RecommendPanel::recommendForStudent(const QString &studentId) {
     recTargetEdit_->setText(studentId);
     subTabs_->setCurrentIndex(0);

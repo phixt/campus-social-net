@@ -55,6 +55,7 @@ public:
     void setGraphCanvas(GraphCanvas *canvas);
     void setDataDirectory(const QString &dir);
     void setSelectedStudentId(const QString &studentId);
+    void onDatasetReset();
     void refreshLeaderboard();
     void recommendForStudent(const QString &studentId);
 

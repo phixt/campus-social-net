@@ -61,6 +61,7 @@ private:
     QLabel *selectionCardLabel_ = nullptr;
     QPushButton *btnSelFocus_ = nullptr;
     QPushButton *btnSelNeighbors_ = nullptr;
+    QPushButton *btnSelRecommend_ = nullptr;
     QLabel *datasetBadgeLabel_ = nullptr;
     QLabel *statsStatusLabel_ = nullptr;
     QLabel *modeStatusLabel_ = nullptr;

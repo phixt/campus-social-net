@@ -262,6 +262,16 @@ void MainWindow::setupCentralLayout() {
     });
     selLayout->addWidget(btnSelNeighbors_, 0);
 
+    btnSelRecommend_ = new QPushButton(QStringLiteral("查好友推荐"), selectionCard);
+    btnSelRecommend_->setEnabled(false);
+    connect(btnSelRecommend_, &QPushButton::clicked, this, [this]() {
+        if (!selectedStudentId_.isEmpty() && recommendPanel_) {
+            rightTabs_->setCurrentWidget(recommendPanel_);
+            recommendPanel_->recommendForStudent(selectedStudentId_);
+        }
+    });
+    selLayout->addWidget(btnSelRecommend_, 0);
+
     leftLayout->addWidget(selectionCard, 0);
 
     // 右侧：按三人职责划分的三大功能面板
@@ -379,6 +389,9 @@ bool MainWindow::importCsvFiles(
     selectedStudentId_.clear();
     graphCanvas_->clearHighlights();
     graphCanvas_->clearCommunityColoring();
+    if (recommendPanel_) {
+        recommendPanel_->onDatasetReset();
+    }
     graphCanvas_->setViewMode(GraphCanvas::ViewMode::Auto);
 
     refreshAllViews(
@@ -497,6 +510,9 @@ void MainWindow::onClearEngine() {
     selectedStudentId_.clear();
     graphCanvas_->clearHighlights();
     graphCanvas_->clearCommunityColoring();
+    if (recommendPanel_) {
+        recommendPanel_->onDatasetReset();
+    }
     refreshAllViews(QStringLiteral("已清空所有数据"));
 }
 
@@ -590,6 +606,7 @@ void MainWindow::updateSelectionCard() {
         );
         btnSelFocus_->setEnabled(false);
         btnSelNeighbors_->setEnabled(false);
+        btnSelRecommend_->setEnabled(false);
         return;
     }
 
@@ -600,6 +617,7 @@ void MainWindow::updateSelectionCard() {
         selectionCardLabel_->setText(QStringLiteral("所选节点已不存在。"));
         btnSelFocus_->setEnabled(false);
         btnSelNeighbors_->setEnabled(false);
+        btnSelRecommend_->setEnabled(false);
         return;
     }
 
@@ -614,4 +632,5 @@ void MainWindow::updateSelectionCard() {
     );
     btnSelFocus_->setEnabled(true);
     btnSelNeighbors_->setEnabled(true);
+    btnSelRecommend_->setEnabled(true);
 }
