@@ -1,0 +1,27 @@
+[package]
+name = "campus-social-net-tauri"
+version = "0.2.0"
+description = "Campus Social Network Analysis & Friend Recommendation (Tauri v2 + Pure C11 Core)"
+authors = ["Campus Social Net Team"]
+edition = "2021"
+
+[lib]
+name = "campus_social_net_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+cc = "1"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
