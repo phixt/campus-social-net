@@ -440,6 +440,7 @@ QWidget *RecommendPanel::createRecommendTab() {
     recTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     recTable_->setAlternatingRowColors(true);
     recTable_->verticalHeader()->setVisible(false);
+    recTable_->verticalHeader()->setDefaultSectionSize(30);
     recTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     recTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     recTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
@@ -504,6 +505,7 @@ QWidget *RecommendPanel::createLeaderboardTab() {
     rankTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     rankTable_->setAlternatingRowColors(true);
     rankTable_->verticalHeader()->setVisible(false);
+    rankTable_->verticalHeader()->setDefaultSectionSize(29);
     rankTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     rankTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     rankTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
@@ -561,6 +563,7 @@ QWidget *RecommendPanel::createBenchmarkTab() {
     benchTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     benchTable_->setAlternatingRowColors(true);
     benchTable_->verticalHeader()->setVisible(false);
+    benchTable_->verticalHeader()->setDefaultSectionSize(28);
     benchTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     benchTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     benchTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
@@ -776,7 +779,7 @@ void RecommendPanel::onRefreshLeaderboardClicked() {
         );
         bar->setAlignment(Qt::AlignCenter);
         bar->setStyleSheet(QStringLiteral(
-            "QProgressBar { border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9; height: 18px; }"
+            "QProgressBar { border: 1px solid #CBD5E1; border-radius: 4px; background: #F1F5F9; color: #0F172A; height: 18px; }"
             "QProgressBar::chunk { background: #3B82F6; border-radius: 3px; }"
         ));
         rankTable_->setCellWidget(r, 5, bar);

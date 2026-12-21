@@ -64,6 +64,7 @@ QTableWidget *createReadOnlyStudentTable(QWidget *parent) {
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setAlternatingRowColors(true);
     table->verticalHeader()->setVisible(false);
+    table->verticalHeader()->setDefaultSectionSize(27);
     table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
@@ -413,6 +414,7 @@ QWidget *AnalysisPanel::createExtensionsTab() {
     lpaTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     lpaTable_->setAlternatingRowColors(true);
     lpaTable_->verticalHeader()->setVisible(false);
+    lpaTable_->verticalHeader()->setDefaultSectionSize(27);
     lpaTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     lpaTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     lpaLayout->addWidget(lpaTable_, 1);
