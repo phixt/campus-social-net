@@ -5,6 +5,7 @@
 #include <QMainWindow>
 #include <QString>
 
+class AnalysisPanel;
 class DataPanel;
 class GraphCanvas;
 class QLabel;
@@ -54,6 +55,7 @@ private:
 
     GraphCanvas *graphCanvas_ = nullptr;
     DataPanel *dataPanel_ = nullptr;
+    AnalysisPanel *analysisPanel_ = nullptr;
     QTabWidget *rightTabs_ = nullptr;
     QLabel *selectionCardLabel_ = nullptr;
     QPushButton *btnSelFocus_ = nullptr;

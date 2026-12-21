@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "AnalysisPanel.h"
 #include "DataPanel.h"
 #include "GraphCanvas.h"
 
@@ -69,6 +70,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     graphCanvas_->setEngine(engine_.get());
     dataPanel_->setEngine(engine_.get());
+    analysisPanel_->setEngine(engine_.get());
+    analysisPanel_->setGraphCanvas(graphCanvas_);
 
     // 启动时若检测到内置 tiny 冒烟数据集，自动载入便于开箱体验
     const QDir dir(dataDirectory());
@@ -199,6 +202,18 @@ void MainWindow::setupCentralLayout() {
     connect(graphCanvas_, &GraphCanvas::studentSelected, this, &MainWindow::onStudentSelected);
     connect(graphCanvas_, &GraphCanvas::requestHighlightNeighborhood,
             this, &MainWindow::onHighlightStudentNeighborhood);
+    connect(graphCanvas_, &GraphCanvas::requestSetPathSource, this, [this](const QString &id) {
+        if (analysisPanel_) {
+            rightTabs_->setCurrentWidget(analysisPanel_);
+            analysisPanel_->setPathSource(id);
+        }
+    });
+    connect(graphCanvas_, &GraphCanvas::requestSetPathTarget, this, [this](const QString &id) {
+        if (analysisPanel_) {
+            rightTabs_->setCurrentWidget(analysisPanel_);
+            analysisPanel_->setPathTarget(id);
+        }
+    });
     connect(graphCanvas_, &GraphCanvas::viewSummaryChanged, this, [this](const QString &summary) {
         if (modeStatusLabel_) {
             modeStatusLabel_->setText(summary);
@@ -258,13 +273,14 @@ void MainWindow::setupCentralLayout() {
         statusBar()->showMessage(msg, 5000);
     });
     rightTabs_->addTab(dataPanel_, QStringLiteral("数据管理"));
-    rightTabs_->addTab(
-        createPlaceholderTab(
-            QStringLiteral("图分析与动画（成员 B）"),
-            QStringLiteral("包含 1/2 度好友、BFS 最短关系链 + Trace 动画、连通分量/孤立点、消息传播与 LPA 社群。")
-        ),
-        QStringLiteral("图分析")
-    );
+    analysisPanel_ = new AnalysisPanel(this);
+    connect(analysisPanel_, &AnalysisPanel::studentFocusRequested, this, [this](const QString &id) {
+        graphCanvas_->focusStudent(id, true);
+    });
+    connect(analysisPanel_, &AnalysisPanel::statusMessage, this, [this](const QString &msg) {
+        statusBar()->showMessage(msg, 5000);
+    });
+    rightTabs_->addTab(analysisPanel_, QStringLiteral("图分析"));
     rightTabs_->addTab(
         createPlaceholderTab(
             QStringLiteral("推荐、排行与性能（成员 C）"),
@@ -512,45 +528,23 @@ void MainWindow::onStudentSelected(const QString &studentId) {
     if (dataPanel_) {
         dataPanel_->setSelectedStudentId(studentId);
     }
+    if (analysisPanel_) {
+        analysisPanel_->setSelectedStudentId(studentId);
+    }
     updateSelectionCard();
 }
 
 void MainWindow::onHighlightStudentNeighborhood(const QString &studentId) {
-    if (!engine_ || studentId.isEmpty()) {
-        return;
+    if (analysisPanel_) {
+        rightTabs_->setCurrentWidget(analysisPanel_);
+        analysisPanel_->queryNeighborhoodFor(studentId);
     }
-    const QByteArray idBytes = studentId.toUtf8();
-    social_gui::StudentListGuard f1;
-    social_gui::StudentListGuard f2;
-
-    if (social_get_friends(engine_.get(), idBytes.constData(), f1.ptr()) != SOCIAL_OK) {
-        return;
-    }
-    if (social_get_second_degree_friends(engine_.get(), idBytes.constData(), f2.ptr()) != SOCIAL_OK) {
-        return;
-    }
-
-    QSet<QString> s1;
-    for (size_t i = 0; i < f1->count; ++i) {
-        s1.insert(social_gui::fromUtf8(f1->items[i].id));
-    }
-    QSet<QString> s2;
-    for (size_t i = 0; i < f2->count; ++i) {
-        s2.insert(social_gui::fromUtf8(f2->items[i].id));
-    }
-
-    graphCanvas_->focusStudent(studentId, true);
-    graphCanvas_->setFriendHighlights(studentId, s1, s2);
-    statusBar()->showMessage(
-        QStringLiteral("已高亮 %1 的 1 度好友（%2 人）与 2 度好友（%3 人）")
-            .arg(studentId)
-            .arg(f1->count)
-            .arg(f2->count),
-        5000
-    );
 }
 
 void MainWindow::refreshAllViews(const QString &reason) {
+    if (analysisPanel_) {
+        analysisPanel_->onDatasetReset();
+    }
     if (graphCanvas_) {
         graphCanvas_->reloadGraph(true);
     }

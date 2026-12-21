@@ -119,6 +119,8 @@ if(SOCIAL_BUILD_GUI)
             gui/GraphCanvas.cpp
             gui/DataPanel.h
             gui/DataPanel.cpp
+            gui/AnalysisPanel.h
+            gui/AnalysisPanel.cpp
         )
         target_link_libraries(social_gui PRIVATE social_core Qt6::Widgets)
         target_compile_definitions(social_gui PRIVATE
