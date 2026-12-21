@@ -1,17 +1,27 @@
 # 校园社交网络分析与好友推荐系统（Campus Social Network）
 
-数据结构综合实验（题目 2）3 人协作工程。采用 **“纯 C11 自研核心 + 严格 C API 契约 + AI 辅助 Qt6 表现层”** 的四层解耦架构。
+数据结构综合实验（题目 2）3 人协作工程。采用 **“纯 C11 自研核心 + 严格 C ABI 契约 + 双表现层（Tauri v2 & Qt 6）”** 的四层解耦架构。
 
 ## 1. 分层与解耦铁律
 
-| 层级 | 目录 | 语言 | 归属 | 规则 |
+| 层级 | 目录 | 语言 / 技术栈 | 归属 | 规则 |
 | --- | --- | --- | --- | --- |
-| **L1 基础数据结构** | `ds/` | 纯 C11 | 成员自研 | 链地址哈希表、邻接表、循环队列、并查集、二叉堆；禁止 STL/Qt 容器 |
-| **L2 核心算法与数据** | `core/` | 纯 C11 | 成员自研 | CSV 读写、CRUD、BFS 最短链、二度好友、连通分量、小根堆 Top-K 推荐、排行榜 |
-| **L3 命令行与基准测试** | `app/`, `tests/` | 纯 C11 / Python | 成员自研 | 脱离 GUI 独立运行全部功能、自动化对拍与 500/5000 性能测试 |
-| **L4 图形界面（可选网络）** | `gui/` | C++17 / Qt6 | AI 辅助落地 | **仅允许 `#include "social_api.h"`**；禁止在 GUI 层实现排序/查找/推荐/BFS |
+| **L1 基础数据结构** | `ds/` | 纯 C11 | 成员自研 | 链地址哈希表、邻接表、循环队列、并查集、二叉堆；零第三方依赖 |
+| **L2 核心算法与数据** | `core/` | 纯 C11 | 成员自研 | CSV 读写、CRUD、BFS 最短链、二度好友、连通分量、小根堆 Top-K 推荐、PageRank 排行榜 |
+| **L3 命令行与基准测试** | `app/`, `tests/` | 纯 C11 / Python | 成员自研 | 脱离 GUI 独立运行全部功能、跨语言对拍与 500/5000 性能基准测试 |
+| **L4 图形界面（主推）** | `tauri-app/` | Tauri v2 (Rust FFI) + React/TS + WebGL2 | AI 辅助落地 | 仅通过 `include/social_api.h` 静态链接纯 C11 核心；支持 5000 人全图 GPU 流畅渲染 |
+| **L4 图形界面（经典）** | `gui/` | C++17 / Qt 6 Widgets | AI 辅助落地 | 仅允许 `#include "social_api.h"`；禁止在 GUI 层实现排序/查找/推荐/BFS |
 
-> **解耦验收底线**：删除 `gui/` 目录后，核心工程依然可独立编译，且 100% 通过所有数据结构、算法与双规模性能测试。
+> **解耦验收底线**：同时删除 `gui/` 与 `tauri-app/` 后，纯 C11 核心、CLI、Bench 与全部 5 组 CTest 单元测试依然可独立编译并 100% 通过。两套完全不同技术栈的前端零修改共用同一份 C11 引擎，直接证明核心层解耦彻底。
+
+### 双表现层对比（Windows x64 Release 实测）
+
+| 维度 | Tauri v2 桌面端（`tauri-app/`，推荐） | Qt 6 桌面端（`gui/`） |
+| --- | --- | --- |
+| **C11 集成方式** | Rust `cc` 静态编译 `ds/*.c` + `core/*.c`，进程内零开销 FFI | CMake 链接 `social_core` 静态库 |
+| **5000 人全图渲染** | 自研 WebGL2 实例化渲染 + 二进制 IPC（`647 KB`）+ 并行布局（`~21 ms`），全图 60fps 流畅缩放 | CPU `QGraphicsView`，默认降级 Ego 焦点子图 |
+| **便携发布体积** | **`8.99 MB` 单文件 `.exe`** + `data/`（压缩包 **`3.22 MB`**，零外部 DLL） | `28.9 MB`（37 个文件，压缩包 `12.8 MB`） |
+| **跨平台扩展** | 原生支持后续拓展 Android（ARMv8）移动端与多桌面平台 | 需为各平台配置 Qt6 工具链 |
 
 ## 2. 三人技术分工（无纯演示组员）
 
@@ -21,35 +31,57 @@
   - 工程：`data/` 500 人与 5000 人标准 CSV 生成；维护 `include/social_api.h` 与 CMake
 - **成员 B（图分析引擎与自动化校验）**
   - L1：`ds/queue.*`（循环队列）、`ds/dsu.*`（并查集：路径压缩 + 按秩合并）
-  - L2：`core/graph_query.c`（BFS 最短链 + Trace 轨迹、1/2 度好友、Ego 子图、并查集连通分量/孤立点 + BFS 校验；选做：消息传播事件队列 / 社群划分）
-  - 工程：`app/social_cli.c` 与自动化对拍测试脚本
+  - L2：`core/graph_query.c`（BFS 最短链 + Trace 轨迹、1/2 度好友、Ego 子图、并查集连通分量/孤立点 + BFS 校验；选做：消息传播事件队列 / LPA 社群划分）
+  - 工程：`app/social_cli.c` 与自动化对拍测试脚本 `tests/verify_with_python.py`
 - **成员 C（推荐排行引擎与性能评测）**
   - L1：`ds/binary_heap.*`（通用比较器二叉堆：小根堆 / 大根堆）
-  - L2：`core/recommend.c`（时间戳去重 + 大小 K 小根堆 Top-K 推荐、全表排序对比基线、度数/影响力排行榜）
-  - 工程：`app/social_bench.c`（500 vs 5000 耗时对比）；主导按 `social_api.h` 契约对接 AI 生成的 `gui/`
+  - L2：`core/recommend.c`（时间戳去重 + 大小 K 小根堆 Top-K 推荐、全表排序对比基线、度数/20 轮 PageRank 排行榜）
+  - 工程：`app/social_bench.c`（500 vs 5000 耗时对比）；主导按 `social_api.h` 契约对接表现层 UI
 
 > 三人各自负责自己模块在 GUI 中的联调验收、实验报告章节及答辩展示。
 
-## 3. 快速构建
+## 3. 快速构建与运行
 
 ### 方式一：仅构建纯 C 核心 + CLI + Bench + 单元测试（MinGW / GCC / MSVC 通用）
 
 ```bash
 cmake -S . -B build -DSOCIAL_BUILD_GUI=OFF
-cmake --build build
-ctest --test-dir build --output-on-failure
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-### 方式二：构建完整工程（含 Qt 6 GUI，需 MSVC + Qt 6）
+### 方式二：构建 Tauri v2 高性能桌面端（推荐，需 Rust + Node/pnpm + MSVC）
 
 ```powershell
-cmake -S . -B cmake-build-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64
-cmake --build cmake-build-msvc
+cd tauri-app
+pnpm install
+
+# 开发模式（热重载）
+pnpm tauri dev
+
+# 运行 Rust + C11 FFI 集成测试（验证 tiny 真值与 5000 人并行布局/二进制帧）
+cargo test --manifest-path src-tauri/Cargo.toml --release -- --nocapture
+
+# 构建单文件 Release 可执行程序（输出 src-tauri/target/release/campus-social-net-tauri.exe）
+pnpm tauri build --no-bundle
 ```
 
-## 4. 协作文档与任务说明书（新人必读）
+> 便携分发仅需将 `campus-social-net-tauri.exe` 与仓库 `data/` 目录同级放置即可运行，无需附带第三方 DLL。
+
+### 方式三：构建 Qt 6 传统桌面端（需 MSVC + Qt 6）
+
+```powershell
+cmake -S . -B cmake-build-msvc -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64 -DSOCIAL_BUILD_GUI=ON
+cmake --build cmake-build-msvc --config Release
+
+# 一键打包可独立运行的 Qt6 Windows x64 便携测试包
+.\scripts\package_release.ps1 -Version v0.1.0-pre
+```
+
+## 4. 项目文档导航
 
 - 全员协作总手册（环境、编译、Git 分支与答辩准备）：[docs/TEAM_GUIDE.md](docs/TEAM_GUIDE.md)
 - 冻结的技术契约、CSV 格式与三套测试集真值：[docs/CONTRACT.md](docs/CONTRACT.md)
+- 五层综合测试与端到端验收指南：[docs/TEST_GUIDE.md](docs/TEST_GUIDE.md)
 - 个人开发说明书：[成员 A（存储与 CSV）](docs/TASK_A.md) ｜ [成员 B（图分析与 CLI）](docs/TASK_B.md) ｜ [成员 C（推荐排行与评测）](docs/TASK_C.md)
-- AI 辅助 Qt6 GUI 解耦红线：[gui/README.md](gui/README.md)
+- L4 表现层说明：[Tauri v2 桌面端说明](tauri-app/README.md) ｜ [Qt 6 桌面端解耦规范](gui/README.md)

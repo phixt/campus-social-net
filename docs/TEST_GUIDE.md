@@ -1,6 +1,6 @@
 # 校园社交网络系统综合测试指南（TEST GUIDE）
 
-本文档汇总本项目的五层测试体系：**L1/L2 CTest 单元测试 → Python 黄金真值全自动对拍 → CLI 交互与批处理验证 → 双规模性能基准 → Qt6 GUI 端到端交互验收**。
+本文档汇总本项目的五层测试体系：**L1/L2 CTest 单元测试 → Python 黄金真值全自动对拍 → CLI 交互与批处理验证 → 双规模性能基准 → L4 图形界面（Tauri v2 & Qt6）端到端验收**。
 
 ---
 
@@ -12,7 +12,8 @@
 | **L2 核心单测** | `test_store_a` / `test_core_bc` | CRUD、墓碑删除、事务 CSV、BFS 最短链/Trace、1/2度、Ego、DSU/BFS、小根堆 vs 全排序、PageRank、异常健壮性 | 全自动（CTest） |
 | **L3 跨语言对拍** | `tests/verify_with_python.py` | 用独立 Python 算法对 `tiny` / `500` / `5000` 全量比对 `social_cli --json` 输出与导出回读 | 全自动（Python 标准库） |
 | **L3 性能基准** | `social_bench` | 500 vs 5000 查找/推荐/连通分量耗时与结果一致性断言 | 全自动 |
-| **L4 GUI 端到端** | `social_gui`（人工/脚本清单） | 三套规模渲染流畅度、三组面板全功能闭环、深浅色主题显示完整性、动画回放 | 清单验收 + 离屏启动冒烟 |
+| **L4 Tauri v2 端到端** | `cargo test --release` + `campus-social-net-tauri.exe` | Rust FFI 黄金真值与 5000 人并行布局/二进制帧测试、WebGL2 5000 人全图交互、三组面板闭环 | FFI 自动化 + 清单验收 |
+| **L4 Qt6 端到端** | `social_gui`（人工/脚本清单） | 三套规模渲染流畅度、三组面板全功能闭环、深浅色主题显示完整性、动画回放 | 清单验收 + 离屏启动冒烟 |
 
 ---
 
@@ -67,9 +68,35 @@ python tests/verify_with_python.py --cli cmake-build-msvc/Release/social_cli.exe
 
 ---
 
-## 3. Qt6 GUI 端到端交互测试清单
+## 3. Tauri v2 桌面端自动化测试与验收（推荐表现层）
 
-### 3.1 启动前准备与离屏冒烟
+### 3.1 Rust + C11 FFI 集成测试与前端构建校验
+
+```powershell
+# 1. 前端 TypeScript 类型检查与 Vite 生产构建
+cd tauri-app
+pnpm install
+pnpm build
+
+# 2. Rust FFI 集成测试（验证 tiny 黄金真值、推荐/分量对拍与 5000 人并行布局/二进制帧编码）
+cargo test --manifest-path src-tauri/Cargo.toml --release -- --nocapture
+
+# 3. 构建单文件 Release 可执行程序
+pnpm tauri build --no-bundle
+```
+
+期望结果：`verify_c11_ffi_contract_and_5000_layout ... ok`，生成单文件 `tauri-app/src-tauri/target/release/campus-social-net-tauri.exe`（仅需同级放 `data/` 即可独立运行）。
+
+### 3.2 Tauri v2 端到端交互重点核查
+
+- [ ] **WebGL2 全图与 Ego 双视图**：`Tiny`、`500`、`5000` 三套数据集均支持直接全图 60fps 缩放/拖拽，右上角状态徽章显示 `WebGL2` 与毫秒级布局耗时；双击任意节点或切至 `Ego 焦点` 可查看 1/2 跳局部子图。
+- [ ] **三大功能工作台闭环**：右侧「数据与管理」「图分析」「推荐与评测」三大面板功能清单与下方 4.3–4.5 节一致，重点核查底部悬浮 Trace 播放条与后台线程 500 vs 5000 双规模性能进度条及加速比图。
+
+---
+
+## 4. Qt6 GUI 端到端交互测试清单
+
+### 4.1 启动前准备与离屏冒烟
 
 ```powershell
 # 构建 GUI（Release）
@@ -83,7 +110,7 @@ $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
 
 > 若需自动化检查程序能否无崩溃启动（CI/脚本场景），可先设 `$env:QT_QPA_PLATFORM = "offscreen"` 运行 2 秒确认进程存活且无异常退出。
 
-### 3.2 视觉与基础交互验收（重点防系统主题污染）
+### 4.2 视觉与基础交互验收（重点防系统主题污染）
 
 - [ ] **Windows 深色/浅色系统主题下检查**：菜单栏（文件/帮助）、工具栏、下拉框正文与弹出列表、SpinBox 数值、表格所有单元格文字、子 Tab 背景与文字、底部选中节点详情条，全部清晰可读，无白底白字或黑块错位。
 - [ ] **画布交互**：滚轮缩放（锚定鼠标位置）、左键拖拽平移、`+`/`-`/`适应窗口` 按钮、节点悬停 Tooltip、单击选中、双击切 Ego 中心、右键菜单 5 项动作均正常触发。
@@ -92,7 +119,7 @@ $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
   - `500人标准集`：自动进入全图聚类布局，缩放/拖拽流畅，放大后标签平滑显现；
   - `5000人规模集`：自动切换 **Ego 焦点子图模式**（默认度数最高节点 `23261048`），1 跳 / 2 跳切换流畅无卡死；若手动强切全图会弹出防卡顿警告框。
 
-### 3.3 Tab 1：数据管理（成员 A 端到端验收）
+### 4.3 Tab 1：数据管理（成员 A 端到端验收）
 
 - [ ] **分页浏览**：加载 `5000` 后显示 `第 1 / 100 页（共 5000 人）`，上下翻页响应即时。
 - [ ] **搜索与 O(1) 精查**：输入姓名/专业关键词可过滤；输入精确学号点「学号精查」立即定位并在画布聚焦。
@@ -100,7 +127,7 @@ $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
 - [ ] **好友关系维护**：用「选中→A / B」测试添加好友、重复添加报错、自环报错、`查关系`、断开好友，验证画布与度数实时同步。
 - [ ] **CSV 导出再导入闭环**：导出到临时目录 → 点击「清空」→ 重新导入刚导出的 CSV，验证人数与边数 100% 还原。
 
-### 3.4 Tab 2：图分析与动画（成员 B 端到端验收）
+### 4.4 Tab 2：图分析与动画（成员 B 端到端验收）
 
 - [ ] **1/2 度好友**：在 `Tiny` 上查 `S001`，核对 1 度为 `S002, S003, S004`（绿），2 度为 `S005, S006, S007`（橙）。
 - [ ] **最短关系链 + Trace 动画**：
@@ -111,7 +138,7 @@ $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
 - [ ] **选做 1（消息传播）**：在 `Tiny` 或 `500` 上以 `S001` 设 `步数=4, 概率=0.65, 种子=42` 播放扩散动画；同参数重跑结果可完全复现。
 - [ ] **选做 2（LPA 社群）**：点击「划分社群并着色」，画布按社群配色，表格列出各社群人数；点击「清除着色」恢复默认配色。
 
-### 3.5 Tab 3：推荐、排行与性能（成员 C 端到端验收）
+### 4.5 Tab 3：推荐、排行与性能（成员 C 端到端验收）
 
 - [ ] **Top-K 好友推荐**：在 `Tiny` 上查 `S001`，结果严格为 `S005(3), S006(2), S007(1)`，勾选全排序对拍显示绿色 100% 一致，画布紫罗兰色高亮候选。
 - [ ] **采纳推荐闭环**：点击推荐表内 `+ 加好友`，确认边数 +1、目标学生度数 +1、该候选从推荐列表中消失并自动重算推荐。
@@ -123,16 +150,20 @@ $env:PATH = "C:\Qt\6.8.3\msvc2022_64\bin;$env:PATH"
 
 ---
 
-## 4. 解耦红线复核命令
+## 5. 解耦红线复核命令
 
-答辩或合并前可执行以下静态检查，确认 GUI 层无违规依赖：
+答辩或合并前可执行以下静态检查，确认两套 GUI 层均无违规依赖：
 
 ```powershell
-# 1. 不得包含 ds/、core/、social_internal 或业务排序/容器替代
+# 1. Qt6 GUI：不得包含 ds/、core/、social_internal 或业务排序/容器替代
 Select-String -Path gui/*.h,gui/*.cpp -Pattern 'std::sort|QHash|QMap|qSort|ds/|core/|social_internal'
 # 期望：无任何输出
 
-# 2. 确认所有 GUI 文件为 UTF-8 无 BOM + LF
+# 2. Tauri v2 Rust 层：仅允许通过 ffi.rs 绑定 include/social_api.h，不得引用 core/social_internal.h
+Select-String -Path tauri-app/src-tauri/src/*.rs -Pattern 'social_internal|adj_list|hash_table|binary_heap'
+# 期望：无任何输出
+
+# 3. 确认所有 Qt GUI 文件为 UTF-8 无 BOM + LF
 Get-ChildItem gui/*.h,gui/*.cpp | ForEach-Object {
     $b = [System.IO.File]::ReadAllBytes($_.FullName)
     "{0}: BOM={1} CRLF={2}" -f $_.Name, ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF), ($b -contains 0x0D)

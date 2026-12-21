@@ -12,9 +12,10 @@
   - `ds/`（L1）：5 个自研 ADT——链地址法哈希表、邻接表、循环队列、并查集、通用二叉堆。
   - `core/`（L2）：CSV 读写、增删改查、BFS 最短链、二度好友、连通分量、小根堆 Top-K 推荐、排行榜。
   - `app/` + `tests/`（L3）：纯 C 命令行工具、单元测试、500 vs 5000 性能基准测试。
-- **AI 辅助实现（C++/Qt6，课程外表现层）**：
-  - `gui/`（L4）：关系图画布、交互界面与动画播放器。
-  - **铁律**：`gui/` 只能 `#include "social_api.h"`，**不碰底层数据结构，不写任何课内算法**。
+- **AI 辅助实现（课程外表现层，双前端可选）**：
+  - `tauri-app/`（L4 推荐）：Tauri v2（Rust FFI 宿主）+ React/TS + 自研 WebGL2/Canvas2D 画布，单文件免安装、支持 5000 人全图流畅缩放。
+  - `gui/`（L4 经典）：C++17 / Qt 6 Widgets 界面、画布与动画播放器。
+  - **铁律**：两套表现层都只能通过 `include/social_api.h` 调用纯 C11 核心，**不碰底层数据结构，不写任何课内算法**。
 
 > **答辩优势**：所有数据结构、算法和性能数据都在干净的纯 C11 代码里，每人都能把自己的模块讲透；GUI 只是通过固定 C 接口调用我们的引擎，不会出现“AI 写的界面和自己写的算法搅在一起看不懂”的尴尬。
 
@@ -75,14 +76,22 @@ ctest --test-dir build --output-on-failure
 > gcc -std=c11 -Wall -Wextra -Wpedantic -Ids ds/binary_heap.c tests/test_ds_c.c -o test_c.exe && ./test_c.exe
 > ```
 
-### 3.3 构建完整工程（含 Qt 6 GUI，联调阶段使用）
+### 3.3 构建图形界面（双表现层可选）
 
-仅需已安装 MSVC + Qt 6 的机器构建（不强求三人都装 Qt）：
+1. **Tauri v2 高性能桌面端（推荐，需 Rust + pnpm）**：
+   ```powershell
+   cd tauri-app
+   pnpm install
+   pnpm tauri dev
+   ```
+   详见 [tauri-app/README.md](../tauri-app/README.md)。
 
-```powershell
-cmake -S . -B cmake-build-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64
-cmake --build cmake-build-msvc
-```
+2. **Qt 6 桌面端（需 MSVC + Qt 6，不强求全员安装）**：
+   ```powershell
+   cmake -S . -B cmake-build-msvc -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64 -DSOCIAL_BUILD_GUI=ON
+   cmake --build cmake-build-msvc --config Release
+   ```
+   详见 [gui/README.md](../gui/README.md) 与综合测试清单 [docs/TEST_GUIDE.md](TEST_GUIDE.md)。
 
 ---
 

@@ -29,4 +29,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --release -- --nocapture
 pnpm tauri build --no-bundle
 ```
 
-> 便携运行时，只需将 `campus-social-net-tauri.exe` 与仓库 `data/` 目录同级放置，即可自动识别 `tiny / 500 / 5000` 三套标准数据集。
+> **便携分发说明（Windows x64）**：构建产物 `campus-social-net-tauri.exe`（约 `8.99 MB`）已静态链接纯 C11 核心、MSVC 运行库与 WebView2Loader，**无第三方 DLL 依赖**。分发时只需将单文件 `.exe` 与 `data/` 目录同级放置（压缩后仅约 `3.2 MB`），即可在具备系统自带 WebView2 的 Windows 10/11 上直接运行。
+
+## 3. 移动端扩展预留（Android ARMv8）
+
+当前脚手架已按 Tauri v2 移动端规范预留 `cdylib` 产物类型与 `#[cfg_attr(mobile, tauri::mobile_entry_point)]` 入口。后续适配 Android（`aarch64-linux-android`）时主要需补齐：
+1. 本机配置 JDK 17、Android SDK/NDK 与 `rustup target add aarch64-linux-android`；
+2. `build.rs` 针对 `target_os = "android"` 链接 `libm`，并将内置 `data/*.csv` 在首次启动时释放至 `app_data_dir()` 供 C11 核心读取；
+3. 前端补充双指捏合缩放、长按菜单与手机竖屏底部抽屉（Bottom Sheet）响应式布局。
