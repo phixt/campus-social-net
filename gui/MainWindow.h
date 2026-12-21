@@ -8,6 +8,7 @@
 class AnalysisPanel;
 class DataPanel;
 class GraphCanvas;
+class RecommendPanel;
 class QLabel;
 class QPushButton;
 class QTabWidget;
@@ -47,7 +48,6 @@ private:
     void setupStatusBar();
     void updateStatsSummary();
     void updateSelectionCard();
-    QWidget *createPlaceholderTab(const QString &title, const QString &desc);
 
     social_gui::EngineGuard engine_;
     QString currentDatasetLabel_;
@@ -56,6 +56,7 @@ private:
     GraphCanvas *graphCanvas_ = nullptr;
     DataPanel *dataPanel_ = nullptr;
     AnalysisPanel *analysisPanel_ = nullptr;
+    RecommendPanel *recommendPanel_ = nullptr;
     QTabWidget *rightTabs_ = nullptr;
     QLabel *selectionCardLabel_ = nullptr;
     QPushButton *btnSelFocus_ = nullptr;

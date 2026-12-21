@@ -3,6 +3,7 @@
 #include "AnalysisPanel.h"
 #include "DataPanel.h"
 #include "GraphCanvas.h"
+#include "RecommendPanel.h"
 
 #include <QAction>
 #include <QApplication>
@@ -72,6 +73,9 @@ MainWindow::MainWindow(QWidget *parent)
     dataPanel_->setEngine(engine_.get());
     analysisPanel_->setEngine(engine_.get());
     analysisPanel_->setGraphCanvas(graphCanvas_);
+    recommendPanel_->setEngine(engine_.get());
+    recommendPanel_->setGraphCanvas(graphCanvas_);
+    recommendPanel_->setDataDirectory(dataDirectory());
 
     // 启动时若检测到内置 tiny 冒烟数据集，自动载入便于开箱体验
     const QDir dir(dataDirectory());
@@ -214,6 +218,12 @@ void MainWindow::setupCentralLayout() {
             analysisPanel_->setPathTarget(id);
         }
     });
+    connect(graphCanvas_, &GraphCanvas::requestShowRecommend, this, [this](const QString &id) {
+        if (recommendPanel_) {
+            rightTabs_->setCurrentWidget(recommendPanel_);
+            recommendPanel_->recommendForStudent(id);
+        }
+    });
     connect(graphCanvas_, &GraphCanvas::viewSummaryChanged, this, [this](const QString &summary) {
         if (modeStatusLabel_) {
             modeStatusLabel_->setText(summary);
@@ -281,13 +291,15 @@ void MainWindow::setupCentralLayout() {
         statusBar()->showMessage(msg, 5000);
     });
     rightTabs_->addTab(analysisPanel_, QStringLiteral("图分析"));
-    rightTabs_->addTab(
-        createPlaceholderTab(
-            QStringLiteral("推荐、排行与性能（成员 C）"),
-            QStringLiteral("包含小根堆 Top-K 好友推荐、度数/PageRank 排行榜、500 vs 5000 双规模性能对比。")
-        ),
-        QStringLiteral("推荐与性能")
-    );
+    recommendPanel_ = new RecommendPanel(this);
+    connect(recommendPanel_, &RecommendPanel::studentFocusRequested, this, [this](const QString &id) {
+        graphCanvas_->focusStudent(id, true);
+    });
+    connect(recommendPanel_, &RecommendPanel::dataMutated, this, &MainWindow::refreshAllViews);
+    connect(recommendPanel_, &RecommendPanel::statusMessage, this, [this](const QString &msg) {
+        statusBar()->showMessage(msg, 5000);
+    });
+    rightTabs_->addTab(recommendPanel_, QStringLiteral("推荐与性能"));
 
     splitter->addWidget(leftContainer);
     splitter->addWidget(rightTabs_);
@@ -297,24 +309,6 @@ void MainWindow::setupCentralLayout() {
 
     rootLayout->addWidget(splitter, 1);
     setCentralWidget(central);
-}
-
-QWidget *MainWindow::createPlaceholderTab(const QString &title, const QString &desc) {
-    auto *page = new QWidget(this);
-    auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(20, 24, 20, 24);
-    layout->setSpacing(10);
-
-    auto *heading = new QLabel(title, page);
-    heading->setObjectName(QStringLiteral("sectionTitle"));
-    layout->addWidget(heading);
-
-    auto *body = new QLabel(desc, page);
-    body->setWordWrap(true);
-    body->setObjectName(QStringLiteral("mutedText"));
-    layout->addWidget(body);
-    layout->addStretch(1);
-    return page;
 }
 
 void MainWindow::setupStatusBar() {
@@ -531,6 +525,9 @@ void MainWindow::onStudentSelected(const QString &studentId) {
     if (analysisPanel_) {
         analysisPanel_->setSelectedStudentId(studentId);
     }
+    if (recommendPanel_) {
+        recommendPanel_->setSelectedStudentId(studentId);
+    }
     updateSelectionCard();
 }
 
@@ -550,6 +547,9 @@ void MainWindow::refreshAllViews(const QString &reason) {
     }
     if (dataPanel_) {
         dataPanel_->refresh();
+    }
+    if (recommendPanel_) {
+        recommendPanel_->refreshLeaderboard();
     }
     updateStatsSummary();
     updateSelectionCard();
