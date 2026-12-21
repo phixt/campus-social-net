@@ -12,6 +12,28 @@
         } \
     } while (0)
 
+static void assert_valid_utf8(const char *s) {
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p != '\0') {
+        if (*p < 0x80u) {
+            ++p;
+        } else if ((*p & 0xE0u) == 0xC0u) {
+            TEST_ASSERT((p[1] & 0xC0u) == 0x80u);
+            p += 2;
+        } else if ((*p & 0xF0u) == 0xE0u) {
+            TEST_ASSERT((p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u);
+            p += 3;
+        } else if ((*p & 0xF8u) == 0xF0u) {
+            TEST_ASSERT((p[1] & 0xC0u) == 0x80u &&
+                        (p[2] & 0xC0u) == 0x80u &&
+                        (p[3] & 0xC0u) == 0x80u);
+            p += 4;
+        } else {
+            TEST_ASSERT(0 && "Invalid UTF-8 lead byte");
+        }
+    }
+}
+
 static SocialStudent make_stu(
     const char *id,
     const char *name,
@@ -223,6 +245,43 @@ static void test_csv_datasets_and_roundtrip(void) {
     TEST_ASSERT(rep.edges_skipped_dangling == 1);
     remove(dirty_stu);
     remove(dirty_edge);
+
+    /* 7. UTF-8 安全截断测试：超长中文字段不可从字符中间劈裂 */
+    {
+        const char *utf8_stu = "tmp_utf8_students.csv";
+        const char *utf8_edge = "tmp_utf8_edges.csv";
+        FILE *fu = fopen(utf8_stu, "wb");
+        FILE *fe2 = fopen(utf8_edge, "wb");
+        TEST_ASSERT(fu != NULL && fe2 != NULL);
+
+        fprintf(fu, "id,name,gender,major,grade\n");
+        /* "A" + 25 个 "中"(75字节) = 76 字节，截断到 63 字节上限时应落在 1 + 20*3 = 61 字节 */
+        fprintf(fu, "U_UTF8,A");
+        for (int i = 0; i < 25; ++i) fprintf(fu, "\xE4\xB8\xAD");
+        /* "A" + 6 个 "男"(18字节) = 19 字节，截断到 15 字节上限时应落在 1 + 4*3 = 13 字节 */
+        fprintf(fu, ",A");
+        for (int i = 0; i < 6; ++i) fprintf(fu, "\xE7\x94\xB7");
+        fprintf(fu, ",A");
+        for (int i = 0; i < 25; ++i) fprintf(fu, "\xE8\xAE\xA1");
+        fprintf(fu, ",2025\n");
+        fclose(fu);
+
+        fprintf(fe2, "u_id,v_id\n");
+        fclose(fe2);
+
+        TEST_ASSERT(social_import_csv(eng, utf8_stu, utf8_edge, &rep) == SOCIAL_OK);
+        TEST_ASSERT(rep.students_loaded == 1);
+        TEST_ASSERT(social_get_student(eng, "U_UTF8", &s) == SOCIAL_OK);
+        TEST_ASSERT(strlen(s.name) == 61);
+        TEST_ASSERT(strlen(s.gender) == 13);
+        TEST_ASSERT(strlen(s.major) == 61);
+        assert_valid_utf8(s.name);
+        assert_valid_utf8(s.gender);
+        assert_valid_utf8(s.major);
+
+        remove(utf8_stu);
+        remove(utf8_edge);
+    }
 
     social_engine_destroy(eng);
 }

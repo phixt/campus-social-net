@@ -184,10 +184,10 @@ SocialStatus social_import_csv(
 
         SocialStudent stu;
         memset(&stu, 0, sizeof(stu));
-        strncpy(stu.id, cols[0], SOCIAL_MAX_ID_LEN - 1);
-        strncpy(stu.name, cols[1], SOCIAL_MAX_NAME_LEN - 1);
-        strncpy(stu.gender, cols[2], SOCIAL_MAX_GENDER_LEN - 1);
-        strncpy(stu.major, cols[3], SOCIAL_MAX_MAJOR_LEN - 1);
+        social_copy_utf8_safe(stu.id, SOCIAL_MAX_ID_LEN, cols[0]);
+        social_copy_utf8_safe(stu.name, SOCIAL_MAX_NAME_LEN, cols[1]);
+        social_copy_utf8_safe(stu.gender, SOCIAL_MAX_GENDER_LEN, cols[2]);
+        social_copy_utf8_safe(stu.major, SOCIAL_MAX_MAJOR_LEN, cols[3]);
         stu.grade = grade;
 
         SocialStatus st = social_add_student(tmp, &stu);

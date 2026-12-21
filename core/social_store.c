@@ -7,20 +7,6 @@
 
 #define STORE_INITIAL_CAP 64
 
-static void copy_str_safe(char *dst, size_t dst_cap, const char *src) {
-    if (!dst || dst_cap == 0) return;
-    if (!src) {
-        dst[0] = '\0';
-        return;
-    }
-    size_t len = strlen(src);
-    if (len >= dst_cap) {
-        len = dst_cap - 1;
-    }
-    memcpy(dst, src, len);
-    dst[len] = '\0';
-}
-
 /* 学号合法性校验：非空、不超长、无首尾空白、不含逗号与换行（保护 CSV 导出格式） */
 static int is_valid_student_id(const char *id) {
     if (!id || id[0] == '\0') return 0;
@@ -107,10 +93,10 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
 
     StudentSlot *slot = &engine->students[vid];
     memset(slot, 0, sizeof(*slot));
-    copy_str_safe(slot->data.id, SOCIAL_MAX_ID_LEN, stu->id);
-    copy_str_safe(slot->data.name, SOCIAL_MAX_NAME_LEN, stu->name);
-    copy_str_safe(slot->data.gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
-    copy_str_safe(slot->data.major, SOCIAL_MAX_MAJOR_LEN, stu->major);
+    social_copy_utf8_safe(slot->data.id, SOCIAL_MAX_ID_LEN, stu->id);
+    social_copy_utf8_safe(slot->data.name, SOCIAL_MAX_NAME_LEN, stu->name);
+    social_copy_utf8_safe(slot->data.gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
+    social_copy_utf8_safe(slot->data.major, SOCIAL_MAX_MAJOR_LEN, stu->major);
     slot->data.grade = stu->grade;
     slot->data.degree = 0;
     slot->active = 1;
@@ -141,9 +127,9 @@ SocialStatus social_update_student(SocialEngine *engine, const SocialStudent *st
     }
 
     SocialStudent *dst = &engine->students[vid].data;
-    copy_str_safe(dst->name, SOCIAL_MAX_NAME_LEN, stu->name);
-    copy_str_safe(dst->gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
-    copy_str_safe(dst->major, SOCIAL_MAX_MAJOR_LEN, stu->major);
+    social_copy_utf8_safe(dst->name, SOCIAL_MAX_NAME_LEN, stu->name);
+    social_copy_utf8_safe(dst->gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
+    social_copy_utf8_safe(dst->major, SOCIAL_MAX_MAJOR_LEN, stu->major);
     dst->grade = stu->grade;
     return SOCIAL_OK;
 }
@@ -370,10 +356,10 @@ SocialStatus social_list_edges(
              cur = cur->next) {
             /* 无向边只按 u < v 收集一次，避免重复输出 */
             if ((int)u < cur->to && engine->students[cur->to].active) {
-                copy_str_safe(
+                social_copy_utf8_safe(
                     arr[idx].u_id, SOCIAL_MAX_ID_LEN, engine->students[u].data.id
                 );
-                copy_str_safe(
+                social_copy_utf8_safe(
                     arr[idx].v_id, SOCIAL_MAX_ID_LEN, engine->students[cur->to].data.id
                 );
                 idx++;

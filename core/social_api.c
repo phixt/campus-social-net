@@ -106,10 +106,10 @@ int social_trace_append(
     step->kind = kind;
     step->depth = depth;
     if (from_id) {
-        strncpy(step->from_id, from_id, SOCIAL_MAX_ID_LEN - 1);
+        social_copy_utf8_safe(step->from_id, SOCIAL_MAX_ID_LEN, from_id);
     }
     if (to_id) {
-        strncpy(step->to_id, to_id, SOCIAL_MAX_ID_LEN - 1);
+        social_copy_utf8_safe(step->to_id, SOCIAL_MAX_ID_LEN, to_id);
     }
     return 0;
 }
@@ -124,6 +124,39 @@ void social_fill_student_out(
     }
     *out_stu = engine->students[vid].data;
     out_stu->degree = adj_degree(&engine->graph, vid);
+}
+
+void social_copy_utf8_safe(char *dst, size_t dst_cap, const char *src) {
+    if (!dst || dst_cap == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t max_bytes = dst_cap - 1;
+    size_t i = 0;
+    while (src[i] != '\0') {
+        unsigned char c = (unsigned char)src[i];
+        size_t char_len = 1;
+        if (c < 0x80u) {
+            char_len = 1;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            char_len = 2;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            char_len = 3;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            char_len = 4;
+        }
+        size_t avail = 1;
+        while (avail < char_len &&
+               src[i + avail] != '\0' &&
+               (((unsigned char)src[i + avail] & 0xC0u) == 0x80u)) {
+            ++avail;
+        }
+        if (i + avail > max_bytes) break;
+        memcpy(dst + i, src + i, avail);
+        i += avail;
+    }
+    dst[i] = '\0';
 }
 
 FILE *social_fopen_utf8(const char *utf8_path, const char *mode) {
