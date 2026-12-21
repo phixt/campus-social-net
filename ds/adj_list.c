@@ -86,17 +86,24 @@ int adj_ensure_vertex(AdjList *g, int vid) {
         return -1;
     }
 
-    /* 先扩 heads，再扩 degrees；任一步失败都不丢失原指针、不破坏 vertex_cap */
-    AdjNode **new_heads = (AdjNode **)realloc(g->heads, new_cap * sizeof(AdjNode *));
-    if (!new_heads) return -1;
+    /* 原子分配新数组后再整体切换，避免双 realloc 半成功导致容量状态不一致 */
+    AdjNode **new_heads = (AdjNode **)calloc(new_cap, sizeof(AdjNode *));
+    int *new_degrees = (int *)calloc(new_cap, sizeof(int));
+    if (!new_heads || !new_degrees) {
+        free(new_heads);
+        free(new_degrees);
+        return -1;
+    }
+    if (g->heads && g->vertex_cap > 0) {
+        memcpy(new_heads, g->heads, g->vertex_cap * sizeof(AdjNode *));
+    }
+    if (g->degrees && g->vertex_cap > 0) {
+        memcpy(new_degrees, g->degrees, g->vertex_cap * sizeof(int));
+    }
+    free(g->heads);
+    free(g->degrees);
     g->heads = new_heads;
-    memset(g->heads + g->vertex_cap, 0, (new_cap - g->vertex_cap) * sizeof(AdjNode *));
-
-    int *new_degrees = (int *)realloc(g->degrees, new_cap * sizeof(int));
-    if (!new_degrees) return -1;
     g->degrees = new_degrees;
-    memset(g->degrees + g->vertex_cap, 0, (new_cap - g->vertex_cap) * sizeof(int));
-
     g->vertex_cap = new_cap;
     return 0;
 }
