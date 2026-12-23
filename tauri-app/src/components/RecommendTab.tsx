@@ -151,25 +151,27 @@ export const RecommendTab: React.FC<RecommendTabProps> = ({
     const { res500: a, res5000: b } = benchRes;
     const spd = (slow: number, fast: number) => (fast > 0 ? `${(slow / fast).toFixed(2)}x` : "N/A");
     const md = [
-      "## 500 vs 5000 双规模性能基准对比（Tauri v2 + 纯 C11 核心）",
+      "## 500 vs 5000 双规模性能基准对比（Tauri v2 + 统一 C11 基准核）",
+      "",
+      `> 方法：splitmix64 PRNG，预热 ${a.warmupRounds} 轮，正式计时 ${a.timedRounds} 轮取中位数 ± 标准差（批量计时）。`,
       "",
       "### 1. 查找对比（10,000 次查询，80% 命中）",
       "| 数据集 | 哈希查找 (ms) | 线性查找 (ms) | 加速比 |",
       "| --- | ---: | ---: | ---: |",
-      `| 500 | ${a.hashMs.toFixed(3)} | ${a.linearMs.toFixed(3)} | ${spd(a.linearMs, a.hashMs)} |`,
-      `| 5000 | ${b.hashMs.toFixed(3)} | ${b.linearMs.toFixed(3)} | ${spd(b.linearMs, b.hashMs)} |`,
+      `| 500 | ${a.hashMs.toFixed(3)} ± ${a.hashStddevMs.toFixed(3)} | ${a.linearMs.toFixed(3)} ± ${a.linearStddevMs.toFixed(3)} | ${spd(a.linearMs, a.hashMs)} |`,
+      `| 5000 | ${b.hashMs.toFixed(3)} ± ${b.hashStddevMs.toFixed(3)} | ${b.linearMs.toFixed(3)} ± ${b.linearStddevMs.toFixed(3)} | ${spd(b.linearMs, b.hashMs)} |`,
       "",
-      "### 2. 推荐对比（200 个非孤立学生 Top-10，逐项对拍）",
+      "### 2. 推荐对比（200 个非孤立学生 Top-10，预热轮逐项对拍）",
       "| 数据集 | 小根堆 (ms) | 全排序 (ms) | 加速比 | 对拍 |",
       "| --- | ---: | ---: | ---: | --- |",
-      `| 500 | ${a.heapMs.toFixed(3)} | ${a.fullsortMs.toFixed(3)} | ${spd(a.fullsortMs, a.heapMs)} | ${a.recMatch ? "一致" : "异常"} |`,
-      `| 5000 | ${b.heapMs.toFixed(3)} | ${b.fullsortMs.toFixed(3)} | ${spd(b.fullsortMs, b.heapMs)} | ${b.recMatch ? "一致" : "异常"} |`,
+      `| 500 | ${a.heapMs.toFixed(3)} ± ${a.heapStddevMs.toFixed(3)} | ${a.fullsortMs.toFixed(3)} ± ${a.fullsortStddevMs.toFixed(3)} | ${spd(a.fullsortMs, a.heapMs)} | ${a.recMatch ? "一致" : "异常"} |`,
+      `| 5000 | ${b.heapMs.toFixed(3)} ± ${b.heapStddevMs.toFixed(3)} | ${b.fullsortMs.toFixed(3)} ± ${b.fullsortStddevMs.toFixed(3)} | ${spd(b.fullsortMs, b.heapMs)} | ${b.recMatch ? "一致" : "异常"} |`,
       "",
-      "### 3. 连通分量对比（50 轮，统计值逐项对拍）",
+      "### 3. 连通分量对比（50 轮，预热轮统计值逐项对拍）",
       "| 数据集 | 并查集 (ms) | BFS (ms) | 加速比 | 对拍 |",
       "| --- | ---: | ---: | ---: | --- |",
-      `| 500 | ${a.dsuMs.toFixed(3)} | ${a.bfsMs.toFixed(3)} | ${spd(a.bfsMs, a.dsuMs)} | ${a.compMatch ? "一致" : "异常"} |`,
-      `| 5000 | ${b.dsuMs.toFixed(3)} | ${b.bfsMs.toFixed(3)} | ${spd(b.bfsMs, b.dsuMs)} | ${b.compMatch ? "一致" : "异常"} |`,
+      `| 500 | ${a.dsuMs.toFixed(3)} ± ${a.dsuStddevMs.toFixed(3)} | ${a.bfsMs.toFixed(3)} ± ${a.bfsStddevMs.toFixed(3)} | ${spd(a.bfsMs, a.dsuMs)} | ${a.compMatch ? "一致" : "异常"} |`,
+      `| 5000 | ${b.dsuMs.toFixed(3)} ± ${b.dsuStddevMs.toFixed(3)} | ${b.bfsMs.toFixed(3)} ± ${b.bfsStddevMs.toFixed(3)} | ${spd(b.bfsMs, b.dsuMs)} | ${b.compMatch ? "一致" : "异常"} |`,
     ].join("\n");
     await navigator.clipboard.writeText(md);
     setCopied(true);
@@ -461,11 +463,15 @@ export const RecommendTab: React.FC<RecommendTabProps> = ({
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
           <div className="space-y-2.5 rounded-2xl border border-[#EBEEF3] bg-[#F8F9FB] p-3">
             <p className="text-[11px] leading-relaxed text-[#5F6672]">
-              在独立 Rust 后台线程中直接调用纯 C11 核心，对 500 / 5000 两套标准数据集执行与{" "}
+              在独立 Rust 后台线程中直接调用与{" "}
               <code className="font-mono-num rounded bg-white px-1 py-0.5 text-[10px]">
                 social_bench
               </code>{" "}
-              同口径的双规模耗时与一致性对拍。
+              共享的 C11 基准核（{" "}
+              <code className="font-mono-num rounded bg-white px-1 py-0.5 text-[10px]">
+                app/bench_runner.c
+              </code>
+              ），执行预热 + 多轮中位数与一致性对拍。
             </p>
             <div className="flex items-center gap-2">
               <button

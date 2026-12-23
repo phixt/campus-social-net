@@ -289,7 +289,25 @@ def check_optional(cli, root):
     check(cids == set(ids), "communities cover every student")
     check(all(0 <= x["community_id"] < c["community_count"] for x in c["items"]), "community ids in range")
     check(len({x["community_id"] for x in c["items"]}) == c["community_count"], "community ids all used")
-    print("  [OK] optional broadcast + communities sanity")
+
+    # 检验 500/5000 大规模数据集的 LPA 社群划分未坍缩进单一社群，且重复调用结果确定
+    for tag, max_ratio in (("500", 0.50), ("5000", 0.50)):
+        t_ids, _ = load_dataset(root, tag)
+        c1 = cli.query(tag, "communities", "20")
+        c2 = cli.query(tag, "communities", "20")
+        check(c1 == c2, "%s communities must be deterministic" % tag)
+        check(c1["count"] == len(t_ids), "%s communities count" % tag)
+        counts = {}
+        for item in c1["items"]:
+            cid = item["community_id"]
+            check(0 <= cid < c1["community_count"], "%s community id range" % tag)
+            counts[cid] = counts.get(cid, 0) + 1
+        check(len(counts) == c1["community_count"], "%s community ids contiguous" % tag)
+        largest_comm = max(counts.values())
+        ratio = largest_comm / len(t_ids)
+        check(ratio < max_ratio, "%s LPA collapsed: largest community %d/%d (%.1f%%)" % (tag, largest_comm, len(t_ids), ratio * 100.0))
+        check(c1["community_count"] > CONTRACT_TRUTH[tag]["component_count"], "%s LPA should split giant component" % tag)
+    print("  [OK] optional broadcast + communities sanity & non-collapse")
 
 
 def main():

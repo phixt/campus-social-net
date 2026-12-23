@@ -121,7 +121,7 @@ static void test_tiny_recommend_and_leaderboard(void) {
     TEST_ASSERT(strcmp(rank.items[2].student.id, "S005") == 0 && rank.items[2].degree == 4);
     social_rank_list_free(&rank);
 
-    /* PageRank 概率分布总和应严格守恒为 1.0 */
+    /* PageRank 概率分布总和应严格守恒为 1.0，且按 1e-12 量化键满足严格弱序 */
     TEST_ASSERT(social_get_leaderboard(eng, SOCIAL_RANK_BY_INFLUENCE, 0, &rank) == SOCIAL_OK);
     TEST_ASSERT(rank.count == 14);
     {
@@ -130,9 +130,10 @@ static void test_tiny_recommend_and_leaderboard(void) {
             TEST_ASSERT(rank.items[i].influence > 0.0);
             sum += rank.items[i].influence;
             if (i > 0) {
-                double diff = rank.items[i - 1].influence - rank.items[i].influence;
-                TEST_ASSERT(diff >= -1e-12);
-                if (fabs(diff) <= 1e-12) {
+                long long prev_key = (long long)(rank.items[i - 1].influence * 1e12 + 0.5);
+                long long cur_key = (long long)(rank.items[i].influence * 1e12 + 0.5);
+                TEST_ASSERT(prev_key >= cur_key);
+                if (prev_key == cur_key) {
                     TEST_ASSERT(strcmp(rank.items[i - 1].student.id, rank.items[i].student.id) < 0);
                 }
             }

@@ -569,8 +569,19 @@ SocialStatus social_simulate_broadcast(
     return SOCIAL_OK;
 }
 
+static uint32_t lpa_xorshift32(uint32_t *state) {
+    uint32_t x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
 /* ==========================================================================
- * 选做 2：LPA 标签传播社群划分。按 vid 升序 in-place 更新；平局取最小 label。
+ * 选做 2：异步 LPA 标签传播社群划分。
+ * 每轮用固定种子的 Fisher-Yates 洗牌打乱访问顺序，平局优先保留当前标签，
+ * 否则在并列最高票标签中均匀随机打破平局，避免固定顺序导致单一标签吞噬主分量。
  * 结束后把 label 重新编号为连续 community_id（0..community_count-1）。
  * ========================================================================== */
 SocialStatus social_detect_communities(
@@ -579,9 +590,10 @@ SocialStatus social_detect_communities(
     SocialCommunityResult *out_res
 ) {
     size_t n, ac = 0;
-    int *label = NULL, *cnt = NULL, *map = NULL;
+    int *label = NULL, *cnt = NULL, *map = NULL, *order = NULL;
     SocialCommunityItem *items = NULL;
     size_t community_count = 0;
+    uint32_t rng = 0x20261221u;
 
     if (!engine || !out_res) return SOCIAL_ERR_NULL;
     memset(out_res, 0, sizeof(*out_res));
@@ -593,32 +605,66 @@ SocialStatus social_detect_communities(
     label = (int *)malloc(n * sizeof(int));
     cnt = (int *)calloc(n, sizeof(int));
     map = (int *)malloc(n * sizeof(int));
-    if (!label || !cnt || !map) { free(label); free(cnt); free(map); return SOCIAL_ERR_OOM; }
-    for (size_t u = 0; u < n; ++u) label[u] = engine->students[u].active ? (int)u : -1;
-    for (size_t u = 0; u < n; ++u) map[u] = -1;
+    order = (int *)malloc(ac * sizeof(int));
+    if (!label || !cnt || !map || !order) {
+        free(label); free(cnt); free(map); free(order);
+        return SOCIAL_ERR_OOM;
+    }
+    {
+        size_t oi = 0;
+        for (size_t u = 0; u < n; ++u) {
+            if (engine->students[u].active) {
+                label[u] = (int)u;
+                order[oi++] = (int)u;
+            } else {
+                label[u] = -1;
+            }
+            map[u] = -1;
+        }
+    }
 
     for (int iter = 0; iter < max_iters; ++iter) {
         int changed = 0;
-        for (size_t u = 0; u < n; ++u) {
+        for (size_t i = ac; i > 1; --i) {
+            size_t j = (size_t)(lpa_xorshift32(&rng) % (uint32_t)i);
+            int tmp = order[i - 1];
+            order[i - 1] = order[j];
+            order[j] = tmp;
+        }
+
+        for (size_t idx = 0; idx < ac; ++idx) {
+            int u = order[idx];
             const AdjNode *nb;
             int best = -1, best_count = 0;
-            if (!engine->students[u].active) continue;
-            for (nb = adj_neighbors(&engine->graph, (int)u); nb; nb = nb->next) {
+            uint32_t ties = 0;
+            for (nb = adj_neighbors(&engine->graph, u); nb; nb = nb->next) {
                 int v = nb->to;
                 int l, c;
                 if (!graph_vid_active(engine, v)) continue;
                 l = label[v];
                 c = ++cnt[l];
-                if (c > best_count || (c == best_count && (best < 0 || l < best))) {
+                if (c > best_count) {
                     best = l;
                     best_count = c;
+                    ties = 1;
+                } else if (c == best_count) {
+                    ++ties;
+                    if (lpa_xorshift32(&rng) % ties == 0) {
+                        best = l;
+                    }
                 }
             }
-            for (nb = adj_neighbors(&engine->graph, (int)u); nb; nb = nb->next) {
+            if (best_count > 0 && label[u] >= 0 && cnt[label[u]] == best_count) {
+                best = label[u];
+            }
+            for (nb = adj_neighbors(&engine->graph, u); nb; nb = nb->next) {
                 int v = nb->to;
                 if (graph_vid_active(engine, v)) cnt[label[v]] = 0;
             }
-            if (best_count > 0 && best != label[u]) { label[u] = best; changed = 1; }
+            if (best_count > 0 && best != label[u]) {
+                label[u] = best;
+                changed = 1;
+            }
         }
         if (!changed) break;
     }
@@ -628,18 +674,23 @@ SocialStatus social_detect_communities(
         if (map[label[u]] < 0) map[label[u]] = (int)community_count++;
     }
     items = (SocialCommunityItem *)malloc(ac * sizeof(SocialCommunityItem));
-    if (!items) { free(label); free(cnt); free(map); return SOCIAL_ERR_OOM; }
-    { size_t k = 0;
-      for (size_t u = 0; u < n; ++u) {
-          if (!engine->students[u].active) continue;
-          graph_copy_id(items[k].student_id, engine->students[u].data.id);
-          items[k].community_id = map[label[u]];
-          ++k;
-      } }
+    if (!items) {
+        free(label); free(cnt); free(map); free(order);
+        return SOCIAL_ERR_OOM;
+    }
+    {
+        size_t k = 0;
+        for (size_t u = 0; u < n; ++u) {
+            if (!engine->students[u].active) continue;
+            graph_copy_id(items[k].student_id, engine->students[u].data.id);
+            items[k].community_id = map[label[u]];
+            ++k;
+        }
+    }
     if (ac > 1) qsort(items, ac, sizeof(SocialCommunityItem), graph_cmp_community_item);
     out_res->community_count = community_count;
     out_res->items = items;
     out_res->count = ac;
-    free(label); free(cnt); free(map);
+    free(label); free(cnt); free(map); free(order);
     return SOCIAL_OK;
 }

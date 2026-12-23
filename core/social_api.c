@@ -35,6 +35,7 @@ SocialEngine *social_engine_create(void) {
         social_engine_destroy(engine);
         return NULL;
     }
+    engine->free_head = -1;
     engine->dsu_dirty = 1;
     return engine;
 }
@@ -46,6 +47,7 @@ void social_engine_clear(SocialEngine *engine) {
     engine->student_cap = 0;
     engine->slot_used = 0;
     engine->active_count = 0;
+    engine->free_head = -1;
 
     ht_clear(&engine->id_to_vid);
     adj_clear(&engine->graph);
@@ -64,6 +66,7 @@ void social_engine_destroy(SocialEngine *engine) {
     dsu_destroy(&engine->dsu);
     free(engine->stamp_arr);
     free(engine->common_cnt);
+    free(engine->rec_cands);
     free(engine);
 }
 
@@ -103,10 +106,10 @@ int social_trace_append(
     step->kind = kind;
     step->depth = depth;
     if (from_id) {
-        strncpy(step->from_id, from_id, SOCIAL_MAX_ID_LEN - 1);
+        social_copy_utf8_safe(step->from_id, SOCIAL_MAX_ID_LEN, from_id);
     }
     if (to_id) {
-        strncpy(step->to_id, to_id, SOCIAL_MAX_ID_LEN - 1);
+        social_copy_utf8_safe(step->to_id, SOCIAL_MAX_ID_LEN, to_id);
     }
     return 0;
 }
@@ -121,6 +124,39 @@ void social_fill_student_out(
     }
     *out_stu = engine->students[vid].data;
     out_stu->degree = adj_degree(&engine->graph, vid);
+}
+
+void social_copy_utf8_safe(char *dst, size_t dst_cap, const char *src) {
+    if (!dst || dst_cap == 0) return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    size_t max_bytes = dst_cap - 1;
+    size_t i = 0;
+    while (src[i] != '\0') {
+        unsigned char c = (unsigned char)src[i];
+        size_t char_len = 1;
+        if (c < 0x80u) {
+            char_len = 1;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            char_len = 2;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            char_len = 3;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            char_len = 4;
+        }
+        size_t avail = 1;
+        while (avail < char_len &&
+               src[i + avail] != '\0' &&
+               (((unsigned char)src[i + avail] & 0xC0u) == 0x80u)) {
+            ++avail;
+        }
+        if (i + avail > max_bytes) break;
+        memcpy(dst + i, src + i, avail);
+        i += avail;
+    }
+    dst[i] = '\0';
 }
 
 FILE *social_fopen_utf8(const char *utf8_path, const char *mode) {
@@ -146,6 +182,50 @@ FILE *social_fopen_utf8(const char *utf8_path, const char *mode) {
     return fp;
 #else
     return fopen(utf8_path, mode);
+#endif
+}
+
+#ifdef _WIN32
+static wchar_t *utf8_to_wide_alloc(const char *utf8_str) {
+    if (!utf8_str) return NULL;
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8_str, -1, NULL, 0);
+    if (wlen <= 0) return NULL;
+    wchar_t *buf = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (!buf) return NULL;
+    MultiByteToWideChar(CP_UTF8, 0, utf8_str, -1, buf, wlen);
+    return buf;
+}
+#endif
+
+int social_rename_utf8(const char *old_utf8_path, const char *new_utf8_path) {
+    if (!old_utf8_path || !new_utf8_path) return -1;
+#ifdef _WIN32
+    wchar_t *wold = utf8_to_wide_alloc(old_utf8_path);
+    wchar_t *wnew = utf8_to_wide_alloc(new_utf8_path);
+    if (!wold || !wnew) {
+        free(wold);
+        free(wnew);
+        return -1;
+    }
+    BOOL ok = MoveFileExW(wold, wnew, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    free(wold);
+    free(wnew);
+    return ok ? 0 : -1;
+#else
+    return rename(old_utf8_path, new_utf8_path);
+#endif
+}
+
+int social_remove_utf8(const char *utf8_path) {
+    if (!utf8_path) return -1;
+#ifdef _WIN32
+    wchar_t *wpath = utf8_to_wide_alloc(utf8_path);
+    if (!wpath) return -1;
+    int rc = _wremove(wpath);
+    free(wpath);
+    return rc;
+#else
+    return remove(utf8_path);
 #endif
 }
 

@@ -57,8 +57,11 @@ target_link_libraries(social_core PRIVATE ds_lib)
 add_executable(social_cli app/social_cli.c)
 target_link_libraries(social_cli PRIVATE social_core)
 
-add_executable(social_bench app/social_bench.c)
+add_executable(social_bench app/social_bench.c app/bench_runner.c)
 target_link_libraries(social_bench PRIVATE social_core)
+if(UNIX)
+    target_link_libraries(social_bench PRIVATE m)
+endif()
 
 # ==============================================================================
 # L1 单元测试（CTest）

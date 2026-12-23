@@ -217,7 +217,9 @@ pub fn status_message(status: c_int) -> String {
         ffi::SOCIAL_ERR_SELF_LOOP => format!("不允许添加自环好友 ({code})"),
         ffi::SOCIAL_ERR_INVALID_ARG => format!("参数不合法 ({code})"),
         ffi::SOCIAL_ERR_IO => format!("文件读写失败 ({code})"),
-        ffi::SOCIAL_ERR_FORMAT => format!("CSV 格式错误 ({code})"),
+        ffi::SOCIAL_ERR_FORMAT => {
+            format!("CSV 格式或编码错误（请确认 UTF-8 编码且未选错文件） ({code})")
+        }
         ffi::SOCIAL_ERR_OOM => format!("内存不足 ({code})"),
         _ => code.into_owned(),
     }
@@ -391,10 +393,6 @@ impl EngineHandle {
         } else {
             Ok(Self { ptr })
         }
-    }
-
-    pub fn raw(&self) -> *mut ffi::SocialEngine {
-        self.ptr
     }
 
     pub fn clear(&mut self) {

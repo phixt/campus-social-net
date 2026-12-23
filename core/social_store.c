@@ -7,20 +7,6 @@
 
 #define STORE_INITIAL_CAP 64
 
-static void copy_str_safe(char *dst, size_t dst_cap, const char *src) {
-    if (!dst || dst_cap == 0) return;
-    if (!src) {
-        dst[0] = '\0';
-        return;
-    }
-    size_t len = strlen(src);
-    if (len >= dst_cap) {
-        len = dst_cap - 1;
-    }
-    memcpy(dst, src, len);
-    dst[len] = '\0';
-}
-
 /* 学号合法性校验：非空、不超长、无首尾空白、不含逗号与换行（保护 CSV 导出格式） */
 static int is_valid_student_id(const char *id) {
     if (!id || id[0] == '\0') return 0;
@@ -34,13 +20,19 @@ static int is_valid_student_id(const char *id) {
     return 1;
 }
 
-/* 文本字段合法性校验：不含逗号与换行，保证 CSV 导出后再导入无损还原 */
-static int is_valid_text_field(const char *s) {
-    if (!s) return 1;
+/* 必填文本字段合法性校验：非空、非全空白，且不含逗号与换行（保证 CSV 导出后再导入无损还原） */
+static int is_valid_required_text_field(const char *s) {
+    int has_visible = 0;
+    if (!s || s[0] == '\0') return 0;
     for (const char *p = s; *p != '\0'; ++p) {
         if (*p == ',' || *p == '\r' || *p == '\n') return 0;
+        if (*p != ' ' && *p != '\t') has_visible = 1;
     }
-    return 1;
+    return has_visible;
+}
+
+static int is_valid_grade(int grade) {
+    return grade >= SOCIAL_MIN_GRADE && grade <= SOCIAL_MAX_GRADE;
 }
 
 static int ensure_student_slot(SocialEngine *engine) {
@@ -73,9 +65,10 @@ static int cmp_student_by_id(const void *a, const void *b) {
 SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
     if (!is_valid_student_id(stu->id) ||
-        !is_valid_text_field(stu->name) ||
-        !is_valid_text_field(stu->gender) ||
-        !is_valid_text_field(stu->major)) {
+        !is_valid_required_text_field(stu->name) ||
+        !is_valid_required_text_field(stu->gender) ||
+        !is_valid_required_text_field(stu->major) ||
+        !is_valid_grade(stu->grade)) {
         return SOCIAL_ERR_INVALID_ARG;
     }
 
@@ -84,10 +77,20 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
         return SOCIAL_ERR_DUPLICATE;
     }
 
-    if (engine->slot_used >= (size_t)INT_MAX) return SOCIAL_ERR_OOM;
-    if (ensure_student_slot(engine) != 0) return SOCIAL_ERR_OOM;
+    int vid = -1;
+    int reused = 0;
+    int next_free = -1;
 
-    int vid = (int)engine->slot_used;
+    if (engine->free_head >= 0 && (size_t)engine->free_head < engine->slot_used) {
+        vid = engine->free_head;
+        next_free = engine->students[vid].next_free;
+        reused = 1;
+    } else {
+        if (engine->slot_used >= (size_t)INT_MAX) return SOCIAL_ERR_OOM;
+        if (ensure_student_slot(engine) != 0) return SOCIAL_ERR_OOM;
+        vid = (int)engine->slot_used;
+    }
+
     if (adj_ensure_vertex(&engine->graph, vid) != 0) {
         return SOCIAL_ERR_OOM;
     }
@@ -97,15 +100,20 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
 
     StudentSlot *slot = &engine->students[vid];
     memset(slot, 0, sizeof(*slot));
-    copy_str_safe(slot->data.id, SOCIAL_MAX_ID_LEN, stu->id);
-    copy_str_safe(slot->data.name, SOCIAL_MAX_NAME_LEN, stu->name);
-    copy_str_safe(slot->data.gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
-    copy_str_safe(slot->data.major, SOCIAL_MAX_MAJOR_LEN, stu->major);
+    social_copy_utf8_safe(slot->data.id, SOCIAL_MAX_ID_LEN, stu->id);
+    social_copy_utf8_safe(slot->data.name, SOCIAL_MAX_NAME_LEN, stu->name);
+    social_copy_utf8_safe(slot->data.gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
+    social_copy_utf8_safe(slot->data.major, SOCIAL_MAX_MAJOR_LEN, stu->major);
     slot->data.grade = stu->grade;
     slot->data.degree = 0;
     slot->active = 1;
+    slot->next_free = -1;
 
-    engine->slot_used++;
+    if (reused) {
+        engine->free_head = next_free;
+    } else {
+        engine->slot_used++;
+    }
     engine->active_count++;
     engine->dsu_dirty = 1;
     return SOCIAL_OK;
@@ -114,9 +122,10 @@ SocialStatus social_add_student(SocialEngine *engine, const SocialStudent *stu) 
 SocialStatus social_update_student(SocialEngine *engine, const SocialStudent *stu) {
     if (!engine || !stu) return SOCIAL_ERR_NULL;
     if (!is_valid_student_id(stu->id) ||
-        !is_valid_text_field(stu->name) ||
-        !is_valid_text_field(stu->gender) ||
-        !is_valid_text_field(stu->major)) {
+        !is_valid_required_text_field(stu->name) ||
+        !is_valid_required_text_field(stu->gender) ||
+        !is_valid_required_text_field(stu->major) ||
+        !is_valid_grade(stu->grade)) {
         return SOCIAL_ERR_INVALID_ARG;
     }
 
@@ -126,9 +135,9 @@ SocialStatus social_update_student(SocialEngine *engine, const SocialStudent *st
     }
 
     SocialStudent *dst = &engine->students[vid].data;
-    copy_str_safe(dst->name, SOCIAL_MAX_NAME_LEN, stu->name);
-    copy_str_safe(dst->gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
-    copy_str_safe(dst->major, SOCIAL_MAX_MAJOR_LEN, stu->major);
+    social_copy_utf8_safe(dst->name, SOCIAL_MAX_NAME_LEN, stu->name);
+    social_copy_utf8_safe(dst->gender, SOCIAL_MAX_GENDER_LEN, stu->gender);
+    social_copy_utf8_safe(dst->major, SOCIAL_MAX_MAJOR_LEN, stu->major);
     dst->grade = stu->grade;
     return SOCIAL_OK;
 }
@@ -141,10 +150,12 @@ SocialStatus social_remove_student(SocialEngine *engine, const char *student_id)
         return SOCIAL_ERR_NOT_FOUND;
     }
 
-    /* 墓碑删除：移出哈希索引 -> 清空全部关联边 -> 标记 inactive，绝不挪动其他顶点 vid */
+    /* 墓碑删除并挂入 free-list 复用：移出哈希索引 -> 清空全部关联边 -> 标记 inactive，绝不挪动其他顶点 vid */
     ht_remove(&engine->id_to_vid, student_id);
     adj_clear_vertex_edges(&engine->graph, vid);
     engine->students[vid].active = 0;
+    engine->students[vid].next_free = engine->free_head;
+    engine->free_head = vid;
     engine->active_count--;
     engine->dsu_dirty = 1;
     return SOCIAL_OK;
@@ -353,10 +364,10 @@ SocialStatus social_list_edges(
              cur = cur->next) {
             /* 无向边只按 u < v 收集一次，避免重复输出 */
             if ((int)u < cur->to && engine->students[cur->to].active) {
-                copy_str_safe(
+                social_copy_utf8_safe(
                     arr[idx].u_id, SOCIAL_MAX_ID_LEN, engine->students[u].data.id
                 );
-                copy_str_safe(
+                social_copy_utf8_safe(
                     arr[idx].v_id, SOCIAL_MAX_ID_LEN, engine->students[cur->to].data.id
                 );
                 idx++;

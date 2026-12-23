@@ -17,20 +17,62 @@ import type {
 } from "../types/social";
 
 const CSNG_MAGIC = 0x43534e47; // "CSNG"
+const CSNG_VERSION = 1;
+const CSNG_HEADER_BYTES = 32;
+const CSNG_BYTES_PER_NODE = 24; // positions(8) + degrees(4) + grades(4) + majorIds(4) + hops(4)
+const CSNG_BYTES_PER_EDGE = 8;  // edges(2 x u32)
 
-function decodeGraphSnapshot(raw: ArrayBuffer): GraphSnapshot {
+function isStringArrayWithLen(value: unknown, expectedLen: number): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length === expectedLen &&
+    value.every((item) => typeof item === "string")
+  );
+}
+
+export function decodeGraphSnapshot(raw: ArrayBuffer): GraphSnapshot {
+  if (!(raw instanceof ArrayBuffer) || raw.byteLength < CSNG_HEADER_BYTES) {
+    const actualLen = raw instanceof ArrayBuffer ? raw.byteLength : -1;
+    throw new Error(
+      `非法图快照二进制帧长度 (actual=${actualLen}, min=${CSNG_HEADER_BYTES})`
+    );
+  }
+
   const view = new DataView(raw);
   const magic = view.getUint32(0, true);
   if (magic !== CSNG_MAGIC) {
     throw new Error(`非法图快照二进制格式 (magic=0x${magic.toString(16)})`);
   }
+
+  const version = view.getUint32(4, true);
+  if (version !== CSNG_VERSION) {
+    throw new Error(
+      `不支持的图快照协议版本 (version=${version}, expected=${CSNG_VERSION})`
+    );
+  }
+
   const nodeCount = view.getUint32(8, true);
   const edgeCount = view.getUint32(12, true);
   const modeCode = view.getUint32(16, true);
   const maxDegree = view.getUint32(20, true);
   const metaLen = view.getUint32(24, true);
 
-  let offset = 32;
+  if (modeCode !== 0 && modeCode !== 1) {
+    throw new Error(`非法图快照视图模式 (mode=${modeCode})`);
+  }
+
+  const expectedBytes =
+    CSNG_HEADER_BYTES +
+    nodeCount * CSNG_BYTES_PER_NODE +
+    edgeCount * CSNG_BYTES_PER_EDGE +
+    metaLen;
+  if (!Number.isSafeInteger(expectedBytes) || raw.byteLength !== expectedBytes) {
+    throw new Error(
+      `图快照二进制帧长度校验失败 (actual=${raw.byteLength}, expected=${expectedBytes})`
+    );
+  }
+
+  let offset = CSNG_HEADER_BYTES;
   const positions = new Float32Array(raw, offset, nodeCount * 2);
   offset += nodeCount * 8;
 
@@ -51,19 +93,42 @@ function decodeGraphSnapshot(raw: ArrayBuffer): GraphSnapshot {
 
   const metaBytes = new Uint8Array(raw, offset, metaLen);
   const metaJson = new TextDecoder("utf-8").decode(metaBytes);
-  const meta = JSON.parse(metaJson) as {
-    ids: string[];
-    names: string[];
-    genders: string[];
-    majors: string[];
-    majorPaletteNames: string[];
-    centerId: string | null;
-    layoutMs: number;
-  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(metaJson);
+  } catch (err) {
+    throw new Error(`图快照元数据 JSON 解析失败: ${String(err)}`);
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("图快照元数据格式无效");
+  }
+  const meta = parsed as Record<string, unknown>;
+  if (
+    !isStringArrayWithLen(meta.ids, nodeCount) ||
+    !isStringArrayWithLen(meta.names, nodeCount) ||
+    !isStringArrayWithLen(meta.genders, nodeCount) ||
+    !isStringArrayWithLen(meta.majors, nodeCount) ||
+    !Array.isArray(meta.majorPaletteNames) ||
+    !meta.majorPaletteNames.every((item) => typeof item === "string") ||
+    (meta.centerId !== null && typeof meta.centerId !== "string") ||
+    typeof meta.layoutMs !== "number" ||
+    !Number.isFinite(meta.layoutMs)
+  ) {
+    throw new Error("图快照元数据字段缺失或与节点数不匹配");
+  }
+
+  const ids = meta.ids;
+  const names = meta.names;
+  const genders = meta.genders;
+  const majors = meta.majors;
+  const majorPaletteNames = meta.majorPaletteNames;
+  const centerId = meta.centerId;
+  const layoutMs = meta.layoutMs;
 
   const idToIndex = new Map<string, number>();
-  for (let i = 0; i < meta.ids.length; i++) {
-    idToIndex.set(meta.ids[i], i);
+  for (let i = 0; i < ids.length; i++) {
+    idToIndex.set(ids[i], i);
   }
 
   return {
@@ -77,13 +142,13 @@ function decodeGraphSnapshot(raw: ArrayBuffer): GraphSnapshot {
     majorIds,
     hops,
     edges,
-    ids: meta.ids,
-    names: meta.names,
-    genders: meta.genders,
-    majors: meta.majors,
-    majorPaletteNames: meta.majorPaletteNames,
-    centerId: meta.centerId,
-    layoutMs: meta.layoutMs,
+    ids,
+    names,
+    genders,
+    majors,
+    majorPaletteNames,
+    centerId,
+    layoutMs,
     idToIndex,
   };
 }

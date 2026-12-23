@@ -77,3 +77,7 @@ tauri-app/src-tauri/gen/
 *.apk
 *.aab
 *.local
+
+# Local audit reports
+docs/AUDIT.md
+docs/AUDIT_STATUS.md

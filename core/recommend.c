@@ -2,6 +2,7 @@
 #include "binary_heap.h"
 
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,17 +44,41 @@ static int ensure_scratch(SocialEngine *engine) {
     }
     if (cap > (size_t)-1 / sizeof(int)) return -1;
 
-    stamps = (int *)realloc(engine->stamp_arr, cap * sizeof(int));
-    if (!stamps) return -1;
+    /* 原子分配新缓冲，避免双 realloc 半成功导致容量状态不一致 */
+    stamps = (int *)calloc(cap, sizeof(int));
+    counts = (int *)malloc(cap * sizeof(int));
+    if (!stamps || !counts) {
+        free(stamps);
+        free(counts);
+        return -1;
+    }
+    if (engine->stamp_arr && engine->scratch_cap > 0) {
+        memcpy(stamps, engine->stamp_arr, engine->scratch_cap * sizeof(int));
+    }
+    free(engine->stamp_arr);
+    free(engine->common_cnt);
     engine->stamp_arr = stamps;
-
-    counts = (int *)realloc(engine->common_cnt, cap * sizeof(int));
-    if (!counts) return -1;
     engine->common_cnt = counts;
-
-    memset(engine->stamp_arr + engine->scratch_cap, 0,
-           (cap - engine->scratch_cap) * sizeof(int));
     engine->scratch_cap = cap;
+    return 0;
+}
+
+static int ensure_rec_cands(SocialEngine *engine, size_t need) {
+    size_t cap;
+    int *buf;
+
+    if (engine->rec_cand_cap >= need) return 0;
+    cap = engine->rec_cand_cap ? engine->rec_cand_cap : 64;
+    while (cap < need) {
+        if (cap > (size_t)-1 / 2) return -1;
+        cap *= 2;
+    }
+    if (cap > (size_t)-1 / sizeof(int)) return -1;
+
+    buf = (int *)realloc(engine->rec_cands, cap * sizeof(int));
+    if (!buf) return -1;
+    engine->rec_cands = buf;
+    engine->rec_cand_cap = cap;
     return 0;
 }
 
@@ -74,7 +99,6 @@ SocialStatus social_recommend_friends_heap(
 ) {
     int target, forbidden, cand_mark;
     size_t cand_count = 0, k, i, count;
-    int *candidates = NULL;
     RecCand cur;
     BinaryHeap heap;
     SocialStatus status = SOCIAL_OK;
@@ -98,9 +122,6 @@ SocialStatus social_recommend_friends_heap(
         }
     }
 
-    candidates = (int *)malloc(engine->slot_used * sizeof(int));
-    if (!candidates) return SOCIAL_ERR_OOM;
-
     for (const AdjNode *u = adj_neighbors(&engine->graph, target); u; u = u->next) {
         if (u->to < 0 || (size_t)u->to >= engine->slot_used ||
             !engine->students[u->to].active) continue;
@@ -109,9 +130,12 @@ SocialStatus social_recommend_friends_heap(
             if (vid < 0 || (size_t)vid >= engine->slot_used) continue;
             if (!engine->students[vid].active || engine->stamp_arr[vid] == forbidden) continue;
             if (engine->stamp_arr[vid] != cand_mark) {
+                if (ensure_rec_cands(engine, cand_count + 1) != 0) {
+                    return SOCIAL_ERR_OOM;
+                }
                 engine->stamp_arr[vid] = cand_mark;
                 engine->common_cnt[vid] = 1;
-                candidates[cand_count++] = vid;
+                engine->rec_cands[cand_count++] = vid;
             } else {
                 engine->common_cnt[vid]++;
             }
@@ -120,25 +144,22 @@ SocialStatus social_recommend_friends_heap(
 
     k = top_k < cand_count ? top_k : cand_count;
     if (k == 0) {
-        free(candidates);
         return SOCIAL_OK;
     }
     if (heap_init(&heap, sizeof(RecCand), k, cmp_rec_worst_first) != 0) {
-        free(candidates);
         return SOCIAL_ERR_OOM;
     }
     for (i = 0; i < cand_count; ++i) {
-        cur.vid = candidates[i];
-        cur.common = engine->common_cnt[candidates[i]];
+        cur.vid = engine->rec_cands[i];
+        cur.common = engine->common_cnt[cur.vid];
         cur.id = engine->students[cur.vid].data.id;
         if (heap_size(&heap) < k) {
             if (heap_push(&heap, &cur) != 0) status = SOCIAL_ERR_OOM;
         } else if (cmp_rec_worst_first(heap_top(&heap), &cur) < 0) {
-            heap_replace_top(&heap, &cur);
+            if (!heap_replace_top(&heap, &cur)) status = SOCIAL_ERR_OOM;
         }
         if (status != SOCIAL_OK) break;
     }
-    free(candidates);
     if (status != SOCIAL_OK) {
         heap_destroy(&heap);
         return status;
@@ -249,8 +270,16 @@ typedef struct RankCand {
     int vid;
     int degree;
     double influence;
+    int64_t influence_key;
     const char *id;
 } RankCand;
+
+/* 将非负 PageRank 值按 1e-12 精度量化为整数键，确保比较器满足严格弱序传递性 */
+static int64_t quantize_influence(double v) {
+    if (!(v > 0.0)) return 0;
+    if (v >= 1e6) return INT64_MAX;
+    return (int64_t)(v * 1e12 + 0.5);
+}
 
 static int cmp_rank_worst_first_degree(const void *a, const void *b) {
     const RankCand *ca = (const RankCand *)a;
@@ -262,8 +291,9 @@ static int cmp_rank_worst_first_degree(const void *a, const void *b) {
 static int cmp_rank_worst_first(const void *a, const void *b) {
     const RankCand *ca = (const RankCand *)a;
     const RankCand *cb = (const RankCand *)b;
-    double diff = ca->influence - cb->influence;
-    if (diff < -1e-12 || diff > 1e-12) return (diff < 0) ? -1 : 1;
+    if (ca->influence_key != cb->influence_key) {
+        return (ca->influence_key < cb->influence_key) ? -1 : 1;
+    }
     return strcmp(cb->id, ca->id);
 }
 
@@ -373,6 +403,7 @@ SocialStatus social_get_leaderboard(
         cands[i].vid = vids[i];
         cands[i].degree = adj_degree(&engine->graph, vids[i]);
         cands[i].influence = influence ? influence[i] : 0.0;
+        cands[i].influence_key = quantize_influence(cands[i].influence);
         cands[i].id = engine->students[vids[i]].data.id;
     }
 
@@ -388,7 +419,10 @@ SocialStatus social_get_leaderboard(
                 goto cleanup;
             }
         } else if (cmp(heap_top(&heap), &cands[i]) < 0) {
-            heap_replace_top(&heap, &cands[i]);
+            if (!heap_replace_top(&heap, &cands[i])) {
+                status = SOCIAL_ERR_OOM;
+                goto cleanup;
+            }
         }
     }
 

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "fix/**", "feat/**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  c-core:
+    name: C11 Core, Tests & Python Verification
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure CMake (pure C11 core)
+        run: cmake -S . -B build -DSOCIAL_BUILD_GUI=OFF -DSOCIAL_BUILD_TESTS=ON
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Run CTest
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Cross-language Python verification
+        run: python tests/verify_with_python.py --cli build/Release/social_cli.exe
+
+      - name: Run dual-scale benchmark
+        run: ./build/Release/social_bench.exe data
+
+  tauri-app:
+    name: Tauri Frontend Build & Rust FFI/ABI Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tauri-app/pnpm-lock.yaml
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tauri-app/src-tauri
+
+      - name: Install frontend dependencies
+        working-directory: tauri-app
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check and build frontend
+        working-directory: tauri-app
+        run: pnpm build
+
+      - name: Run Rust FFI, ABI layout & 5000-scale layout tests
+        run: cargo test --manifest-path tauri-app/src-tauri/Cargo.toml

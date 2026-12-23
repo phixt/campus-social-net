@@ -105,15 +105,23 @@ export interface BenchDatasetResult {
   loaded: boolean;
   students: number;
   edges: number;
+  warmupRounds: number;
+  timedRounds: number;
   hashMs: number;
+  hashStddevMs: number;
   linearMs: number;
+  linearStddevMs: number;
   lookupOk: boolean;
   heapMs: number;
+  heapStddevMs: number;
   fullsortMs: number;
+  fullsortStddevMs: number;
   recSamples: number;
   recMatch: boolean;
   dsuMs: number;
+  dsuStddevMs: number;
   bfsMs: number;
+  bfsStddevMs: number;
   compMatch: boolean;
 }
 

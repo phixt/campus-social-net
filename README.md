@@ -10,7 +10,7 @@
 | **L2 核心算法与数据** | `core/` | 纯 C11 | 成员自研 | CSV 读写、CRUD、BFS 最短链、二度好友、连通分量、小根堆 Top-K 推荐、PageRank 排行榜 |
 | **L3 命令行与基准测试** | `app/`, `tests/` | 纯 C11 / Python | 成员自研 | 脱离 GUI 独立运行全部功能、跨语言对拍与 500/5000 性能基准测试 |
 | **L4 图形界面（主推）** | `tauri-app/` | Tauri v2 (Rust FFI) + React/TS + WebGL2 | AI 辅助落地 | 仅通过 `include/social_api.h` 静态链接纯 C11 核心；支持 5000 人全图 GPU 流畅渲染 |
-| **L4 图形界面（经典）** | `gui/` | C++17 / Qt 6 Widgets | AI 辅助落地 | 仅允许 `#include "social_api.h"`；禁止在 GUI 层实现排序/查找/推荐/BFS |
+| **L4 图形界面（冻结对照）** | `gui/` | C++17 / Qt 6 Widgets | AI 辅助落地（已冻结） | 仅作跨栈解耦对照与历史归档，不再同步新增功能；仅允许 `#include "social_api.h"` |
 
 > **解耦验收底线**：同时删除 `gui/` 与 `tauri-app/` 后，纯 C11 核心、CLI、Bench 与全部 5 组 CTest 单元测试依然可独立编译并 100% 通过。两套完全不同技术栈的前端零修改共用同一份 C11 引擎，直接证明核心层解耦彻底。
 
@@ -84,4 +84,14 @@ cmake --build cmake-build-msvc --config Release
 - 冻结的技术契约、CSV 格式与三套测试集真值：[docs/CONTRACT.md](docs/CONTRACT.md)
 - 五层综合测试与端到端验收指南：[docs/TEST_GUIDE.md](docs/TEST_GUIDE.md)
 - 个人开发说明书：[成员 A（存储与 CSV）](docs/TASK_A.md) ｜ [成员 B（图分析与 CLI）](docs/TASK_B.md) ｜ [成员 C（推荐排行与评测）](docs/TASK_C.md)
-- L4 表现层说明：[Tauri v2 桌面端说明](tauri-app/README.md) ｜ [Qt 6 桌面端解耦规范](gui/README.md)
+- 单人主导答辩手册（架构、算法、修复亮点、演示脚本与 Q&A）：[docs/DEFENSE_GUIDE.md](docs/DEFENSE_GUIDE.md)
+- L4 表现层说明：[Tauri v2 桌面端说明](tauri-app/README.md) ｜ [Qt 6 桌面端解耦规范（已冻结对照）](gui/README.md)
+
+## 5. 已知限制与工程边界
+
+为便于复现评测与代码审查，列出当前版本的已知边界：
+
+- **双表现层策略**：`gui/`（Qt 6）已冻结为只读对照版，用于证明纯 C11 核心可跨 C++/Qt6 与 Rust/Tauri 零修改复用；后续仅维护 `tauri-app/`。
+- **并发与引擎状态**：`SocialEngine` 内嵌用于懒重建与推荐去重的 scratch 状态，非多线程无锁并发安全；多线程调用需由宿主层加互斥锁（Tauri Rust 端已通过 `Mutex` 串行化）。
+- **CSV 输入约束**：按 [docs/CONTRACT.md](docs/CONTRACT.md) 约定采用 UTF-8（无 BOM 或带 BOM）简单逗号分隔格式，不支持 RFC 4180 带引号嵌套逗号字段；内核已实现严格 UTF-8 校验、同路径/错表/全坏行拦截、字符边界安全截断与临时文件原子导出。
+- **工程门禁与安全**：已落地墓碑 `free-list` 槽位复用、共享 C11 基准核（`app/bench_runner.c`）、Tauri 二进制帧校验与 CSP、跨语言 ABI 布局断言（`abi_probe.c`）、脏状态关窗确认及 GitHub Actions CI（`.github/workflows/ci.yml`）。

@@ -236,7 +236,7 @@ def generate_tiny() -> dict:
         ("S004", "赵敏", "F", "软件工程", 2023),
         ("S005", "刘洋", "M", "人工智能", 2023),
         ("S006", "陈静", "F", "人工智能", 2024),
-        ("S007", "杨帆", "M", "信息安全", 2022),
+        ("S007", "杨帆", "M", "信息安全", 2023),
         ("S008", "黄蕾", "F", "信息安全", 2023),
         ("S009", "周杰", "M", "数据科学与大数据技术", 2024),
         ("S010", "吴婷", "F", "数据科学与大数据技术", 2025),
@@ -340,7 +340,7 @@ def generate_synthetic(
             major_order_map.setdefault(m, len(major_order_map))
 
     grade_counts = allocate_counts(num_students, GRADE_RATIOS)
-    forbidden_ids = {"25531322"}
+    used_ids: set[str] = set()
 
     # 记录结构：(sid, name, gender, current_major, grade, orig_cat_name, orig_class_code, serial_num)
     records: list[dict] = []
@@ -368,10 +368,10 @@ def generate_synthetic(
                     if serial > 1 and rng.random() < gap_prob:
                         serial += rng.randint(1, 2)
                     sid = f"{yy:02d}{code}{serial:03d}"
-                    while sid in forbidden_ids:
+                    while sid in used_ids:
                         serial += 1
                         sid = f"{yy:02d}{code}{serial:03d}"
-                    forbidden_ids.add(sid)
+                    used_ids.add(sid)
 
                     gender = "M" if rng.random() < cat.male_prob else "F"
                     name = make_random_name(rng, gender)
@@ -427,12 +427,10 @@ def generate_synthetic(
 
     students = [(r["id"], r["name"], r["gender"], r["major"], r["grade"]) for r in records]
 
-    # 从全校不同年级/专业随机挑选孤立点与小连通分量成员
+    # 从全校不同年级/专业随机挑选孤立点（前 isolated_count 个保持无边）与小连通分量成员
     all_idx = list(range(len(records)))
     rng.shuffle(all_idx)
-    cursor = 0
-    isolated_idx = set(all_idx[cursor : cursor + isolated_count])
-    cursor += isolated_count
+    cursor = isolated_count
 
     small_groups: list[list[int]] = []
     for sz in small_comp_sizes:
@@ -549,7 +547,6 @@ def generate_synthetic(
         students,
     )
     write_csv(DATA_DIR / f"edges_{prefix}.csv", ["u_id", "v_id"], edges_out)
-    _ = isolated_idx
     return analyze_graph(students, edges_out)
 
 
