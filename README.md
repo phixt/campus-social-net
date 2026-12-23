@@ -84,13 +84,14 @@ cmake --build cmake-build-msvc --config Release
 - 冻结的技术契约、CSV 格式与三套测试集真值：[docs/CONTRACT.md](docs/CONTRACT.md)
 - 五层综合测试与端到端验收指南：[docs/TEST_GUIDE.md](docs/TEST_GUIDE.md)
 - 个人开发说明书：[成员 A（存储与 CSV）](docs/TASK_A.md) ｜ [成员 B（图分析与 CLI）](docs/TASK_B.md) ｜ [成员 C（推荐排行与评测）](docs/TASK_C.md)
+- 单人主导答辩手册（架构、算法、修复亮点、演示脚本与 Q&A）：[docs/DEFENSE_GUIDE.md](docs/DEFENSE_GUIDE.md)
 - L4 表现层说明：[Tauri v2 桌面端说明](tauri-app/README.md) ｜ [Qt 6 桌面端解耦规范（已冻结对照）](gui/README.md)
 
 ## 5. 已知限制与工程边界
 
-为便于复现评测与代码审查，列出当前版本的已知边界（详见 [docs/AUDIT_STATUS.md](docs/AUDIT_STATUS.md) 的修复跟踪）：
+为便于复现评测与代码审查，列出当前版本的已知边界：
 
 - **双表现层策略**：`gui/`（Qt 6）已冻结为只读对照版，用于证明纯 C11 核心可跨 C++/Qt6 与 Rust/Tauri 零修改复用；后续仅维护 `tauri-app/`。
 - **并发与引擎状态**：`SocialEngine` 内嵌用于懒重建与推荐去重的 scratch 状态，非多线程无锁并发安全；多线程调用需由宿主层加互斥锁（Tauri Rust 端已通过 `Mutex` 串行化）。
-- **CSV 输入约束**：按 [docs/CONTRACT.md](docs/CONTRACT.md) 约定采用 UTF-8（无 BOM）简单逗号分隔格式，不支持 RFC 4180 带引号嵌套逗号字段，入口校验会拦截字段内逗号与换行。
-- **持续修复项**：墓碑槽位回收、UTF-8 字符边界安全截断、基准多轮预热统一、ABI 布局自动化校验与 CI 工作流正按优先级在 `fix/audit-remediation` 分支逐步收口。
+- **CSV 输入约束**：按 [docs/CONTRACT.md](docs/CONTRACT.md) 约定采用 UTF-8（无 BOM 或带 BOM）简单逗号分隔格式，不支持 RFC 4180 带引号嵌套逗号字段；内核已实现严格 UTF-8 校验、同路径/错表/全坏行拦截、字符边界安全截断与临时文件原子导出。
+- **工程门禁与安全**：已落地墓碑 `free-list` 槽位复用、共享 C11 基准核（`app/bench_runner.c`）、Tauri 二进制帧校验与 CSP、跨语言 ABI 布局断言（`abi_probe.c`）、脏状态关窗确认及 GitHub Actions CI（`.github/workflows/ci.yml`）。
