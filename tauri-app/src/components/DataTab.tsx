@@ -14,6 +14,7 @@ import {
 import { socialApi } from "../lib/api";
 import type { StudentDto } from "../types/social";
 import { StudentModal } from "./StudentModal";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface DataTabProps {
   dataVersion: number;
@@ -45,6 +46,7 @@ export const DataTab: React.FC<DataTabProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"add" | "edit">("add");
   const [editingStudent, setEditingStudent] = useState<StudentDto | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState<StudentDto | null>(null);
 
   const [idA, setIdA] = useState("");
   const [idB, setIdB] = useState("");
@@ -137,7 +139,10 @@ export const DataTab: React.FC<DataTabProps> = ({
     }
   };
 
-  const handleDelete = async (stu: StudentDto) => {
+  const confirmDelete = async () => {
+    if (!deletingStudent) return;
+    const stu = deletingStudent;
+    setDeletingStudent(null);
     try {
       await socialApi.removeStudent(stu.id);
       await onDataMutated(`已删除学生 ${stu.name} (${stu.id}) 及其关联边`);
@@ -334,7 +339,7 @@ export const DataTab: React.FC<DataTabProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handleDelete(stu)}
+                            onClick={() => setDeletingStudent(stu)}
                             title="删除学生"
                             className="rounded-lg p-1 text-[#8C93A0] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                           >
@@ -463,6 +468,20 @@ export const DataTab: React.FC<DataTabProps> = ({
         initial={editingStudent}
         onClose={() => setModalOpen(false)}
         onSubmit={handleAddOrEdit}
+      />
+
+      <ConfirmDialog
+        open={deletingStudent !== null}
+        title="确认删除学生"
+        description={
+          deletingStudent
+            ? `确定要删除学生「${deletingStudent.name} (${deletingStudent.id})」吗？\n其关联的 ${deletingStudent.degree} 条好友关系也会一并移除，此操作无法撤销。`
+            : ""
+        }
+        confirmLabel="确认删除"
+        danger
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeletingStudent(null)}
       />
     </div>
   );

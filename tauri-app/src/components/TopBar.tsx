@@ -5,6 +5,7 @@ import type { EngineStatsDto } from "../types/social";
 interface TopBarProps {
   activeDataset: string;
   stats: EngineStatsDto;
+  dirtyCount: number;
   busy: boolean;
   onLoadPreset: (tag: "tiny" | "500" | "5000") => void;
   onImportCsv: () => void;
@@ -15,12 +16,14 @@ interface TopBarProps {
 export const TopBar: React.FC<TopBarProps> = ({
   activeDataset,
   stats,
+  dirtyCount,
   busy,
   onLoadPreset,
   onImportCsv,
   onExportCsv,
   onClear,
 }) => {
+  const isDirty = dirtyCount > 0;
   const presets: Array<{ tag: "tiny" | "500" | "5000"; label: string; sub: string }> = [
     { tag: "tiny", label: "Tiny", sub: "14" },
     { tag: "500", label: "标准集", sub: "500" },
@@ -94,6 +97,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
+        {isDirty && (
+          <span
+            title={`当前有 ${dirtyCount} 次未导出的变更`}
+            className="flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-[11px] font-medium text-[#B45309]"
+          >
+            <i className="inline-block h-1.5 w-1.5 rounded-full bg-[#D97706]" />
+            未保存
+          </span>
+        )}
+
         <button
           type="button"
           disabled={busy}
@@ -108,9 +121,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           disabled={busy || stats.studentCount === 0}
           onClick={onExportCsv}
-          className="flex items-center gap-1.5 rounded-xl border border-[#E5E8EE] bg-white px-3 py-1.5 text-xs font-medium text-[#2B303A] transition-colors hover:bg-[#F5F7FA] disabled:opacity-50"
+          className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
+            isDirty && stats.studentCount > 0
+              ? "border-[#93C5FD] bg-[#EEF4FF] text-[#1D4ED8] hover:bg-[#DCE9FF]"
+              : "border-[#E5E8EE] bg-white text-[#2B303A] hover:bg-[#F5F7FA]"
+          }`}
         >
-          <Download className="h-3.5 w-3.5 text-[#5F6672]" />
+          <Download
+            className={`h-3.5 w-3.5 ${
+              isDirty && stats.studentCount > 0 ? "text-[#2563EB]" : "text-[#5F6672]"
+            }`}
+          />
           导出
         </button>
 

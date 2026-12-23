@@ -19,6 +19,32 @@ import { TraceBar } from "./components/TraceBar";
 import { DataTab } from "./components/DataTab";
 import { AnalysisTab } from "./components/AnalysisTab";
 import { RecommendTab } from "./components/RecommendTab";
+import { ConfirmDialog } from "./components/ConfirmDialog";
+
+interface PendingConfirm {
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+}
+
+function suggestEdgeExportPath(stuPath: string): string {
+  const sepIdx = Math.max(stuPath.lastIndexOf("/"), stuPath.lastIndexOf("\\"));
+  const dir = sepIdx >= 0 ? stuPath.slice(0, sepIdx + 1) : "";
+  const file = sepIdx >= 0 ? stuPath.slice(sepIdx + 1) : stuPath;
+  if (/students/i.test(file)) {
+    return `${dir}${file.replace(/students/i, "edges")}`;
+  }
+  if (/\.csv$/i.test(file)) {
+    return `${dir}${file.replace(/\.csv$/i, "_edges.csv")}`;
+  }
+  return `${dir}edges_export.csv`;
+}
+
+function normalizePathForCompare(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "").toLowerCase();
+}
 
 type RightTab = "data" | "analysis" | "recommend";
 
@@ -96,8 +122,10 @@ function buildTraceHighlights(
 export default function App() {
   const [activeDataset, setActiveDataset] = useState<string>("500");
   const [stats, setStats] = useState<EngineStatsDto>({ studentCount: 0, edgeCount: 0 });
+  const [dirtyCount, setDirtyCount] = useState(0);
   const [dataVersion, setDataVersion] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
 
   const [viewMode, setViewMode] = useState<GraphViewMode>("full");
   const [egoCenterId, setEgoCenterId] = useState<string | null>(null);
@@ -126,17 +154,26 @@ export default function App() {
     seq: number;
   } | null>(null);
 
-  const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
+  const [toast, setToast] = useState<{
+    msg: string;
+    isError: boolean;
+    durationMs: number;
+  } | null>(null);
 
-  const showToast = useCallback((msg: string, isError = false) => {
-    setToast({ msg, isError });
+  const showToast = useCallback((msg: string, isError = false, durationMs = 3200) => {
+    setToast({ msg, isError, durationMs });
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3200);
+    const timer = setTimeout(() => setToast(null), toast.durationMs);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    document.title =
+      dirtyCount > 0 ? "* 校园社交网络分析系统" : "校园社交网络分析系统";
+  }, [dirtyCount]);
 
   // Fetch graph snapshot from Rust FFI (binary TypedArray transport)
   const refreshGraph = useCallback(
@@ -168,13 +205,14 @@ export default function App() {
   );
 
   // Load preset dataset
-  const handleLoadPreset = useCallback(
+  const executeLoadPreset = useCallback(
     async (tag: "tiny" | "500" | "5000") => {
       setBusy(true);
       try {
         const res = await socialApi.loadPreset(tag);
         setActiveDataset(tag);
         setStats(res.stats);
+        setDirtyCount(0);
         setSelectedId(null);
         setSelectedStudent(null);
         setHighlights(emptyHighlights());
@@ -196,9 +234,29 @@ export default function App() {
     [egoHops, refreshGraph, showToast]
   );
 
+  const handleLoadPreset = useCallback(
+    (tag: "tiny" | "500" | "5000") => {
+      if (dirtyCount > 0) {
+        setPendingConfirm({
+          title: "切换数据集并覆盖未保存修改？",
+          description: `当前有 ${dirtyCount} 次未导出的修改。切换到「${tag}」预设数据集将覆盖现有数据，确定继续吗？`,
+          confirmLabel: "丢弃并切换",
+          danger: true,
+          onConfirm: () => {
+            setPendingConfirm(null);
+            void executeLoadPreset(tag);
+          },
+        });
+        return;
+      }
+      void executeLoadPreset(tag);
+    },
+    [dirtyCount, executeLoadPreset]
+  );
+
   // Auto-load 500 preset on initial launch
   useEffect(() => {
-    void handleLoadPreset("500");
+    void executeLoadPreset("500");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -247,67 +305,107 @@ export default function App() {
   };
 
   // CSV Import / Export / Clear
-  const handleImportCsv = async () => {
+  const executeImportCsv = async () => {
     try {
       const stuPath = await openDialog({
-        title: "选择学生信息表 (students_*.csv)",
+        title: "步骤 1/2：选择学生信息表 (students_*.csv)",
         filters: [{ name: "CSV 文件", extensions: ["csv"] }],
       });
       if (!stuPath || Array.isArray(stuPath)) return;
       const edgePath = await openDialog({
-        title: "选择好友关系表 (edges_*.csv)",
+        title: "步骤 2/2：选择好友关系表 (edges_*.csv)",
         filters: [{ name: "CSV 文件", extensions: ["csv"] }],
       });
       if (!edgePath || Array.isArray(edgePath)) return;
+      if (normalizePathForCompare(stuPath) === normalizePathForCompare(edgePath)) {
+        showToast("学生表与好友关系表不能选择同一个文件", true, 5000);
+        return;
+      }
 
       setBusy(true);
       const res = await socialApi.importCsv(stuPath, edgePath);
       setActiveDataset("custom");
       setStats(res.stats);
+      setDirtyCount(0);
+      setSelectedId(null);
+      setSelectedStudent(null);
+      setEgoCenterId(null);
       setHighlights(emptyHighlights());
       setTraceSession(null);
+      setViewMode("full");
       setDataVersion((v) => v + 1);
       await refreshGraph("full", null, egoHops);
+
+      const skippedTotal =
+        res.report.studentsSkipped +
+        res.report.edgesSkippedSelfLoop +
+        res.report.edgesSkippedDuplicate +
+        res.report.edgesSkippedDangling;
       showToast(
-        `导入完成：${res.report.studentsLoaded} 人，${res.report.edgesLoaded} 边（跳过自环 ${res.report.edgesSkippedSelfLoop} / 重复 ${res.report.edgesSkippedDuplicate} / 悬空 ${res.report.edgesSkippedDangling}）`
+        `导入完成：${res.report.studentsLoaded} 人（跳过 ${res.report.studentsSkipped}），${res.report.edgesLoaded} 边（跳过自环 ${res.report.edgesSkippedSelfLoop} / 重复 ${res.report.edgesSkippedDuplicate} / 悬空或坏行 ${res.report.edgesSkippedDangling}）`,
+        false,
+        skippedTotal > 0 ? 6500 : 3500
       );
     } catch (err) {
-      showToast(String(err), true);
+      showToast(String(err), true, 5500);
     } finally {
       setBusy(false);
     }
   };
 
+  const handleImportCsv = () => {
+    if (dirtyCount > 0) {
+      setPendingConfirm({
+        title: "导入 CSV 并覆盖未保存修改？",
+        description: `当前有 ${dirtyCount} 次未导出的修改。导入新的 CSV 文件成功后将替换现有数据，确定继续吗？`,
+        confirmLabel: "继续导入",
+        onConfirm: () => {
+          setPendingConfirm(null);
+          void executeImportCsv();
+        },
+      });
+      return;
+    }
+    void executeImportCsv();
+  };
+
   const handleExportCsv = async () => {
     try {
       const stuPath = await saveDialog({
-        title: "导出学生表 CSV",
+        title: "步骤 1/2：导出学生表 CSV",
         defaultPath: "students_export.csv",
         filters: [{ name: "CSV 文件", extensions: ["csv"] }],
       });
       if (!stuPath) return;
       const edgePath = await saveDialog({
-        title: "导出好友边 CSV",
-        defaultPath: "edges_export.csv",
+        title: "步骤 2/2：导出好友边 CSV",
+        defaultPath: suggestEdgeExportPath(stuPath),
         filters: [{ name: "CSV 文件", extensions: ["csv"] }],
       });
       if (!edgePath) return;
+      if (normalizePathForCompare(stuPath) === normalizePathForCompare(edgePath)) {
+        showToast("学生表与好友关系表不能导出到同一个文件", true, 5000);
+        return;
+      }
 
       await socialApi.exportCsv(stuPath, edgePath);
-      showToast("已成功导出学生表与好友关系表 CSV");
+      setDirtyCount(0);
+      showToast("已安全导出学生表与好友关系表 CSV（原子替换）");
     } catch (err) {
-      showToast(String(err), true);
+      showToast(String(err), true, 5500);
     }
   };
 
-  const handleClear = async () => {
+  const executeClear = async () => {
     setBusy(true);
     try {
       const st = await socialApi.clearEngine();
       setStats(st);
+      setDirtyCount(0);
       setActiveDataset("");
       setSelectedId(null);
       setSelectedStudent(null);
+      setEgoCenterId(null);
       setHighlights(emptyHighlights());
       setTraceSession(null);
       setDataVersion((v) => v + 1);
@@ -320,11 +418,27 @@ export default function App() {
     }
   };
 
+  const handleClear = () => {
+    const dirtyHint =
+      dirtyCount > 0 ? `\n注意：当前有 ${dirtyCount} 次未导出的修改将一并丢失。` : "";
+    setPendingConfirm({
+      title: "确认清空当前数据？",
+      description: `即将清空内存中的 ${stats.studentCount.toLocaleString()} 名学生与 ${stats.edgeCount.toLocaleString()} 条好友关系。${dirtyHint}`,
+      confirmLabel: "确认清空",
+      danger: true,
+      onConfirm: () => {
+        setPendingConfirm(null);
+        void executeClear();
+      },
+    });
+  };
+
   // Mutation callback from CRUD / Recommend quick-add
   const handleDataMutated = useCallback(
     async (msg: string) => {
       const st = await socialApi.getEngineStats();
       setStats(st);
+      setDirtyCount((c) => c + 1);
       setDataVersion((v) => v + 1);
       if (selectedId) {
         socialApi
@@ -417,11 +531,12 @@ export default function App() {
       <TopBar
         activeDataset={activeDataset}
         stats={stats}
+        dirtyCount={dirtyCount}
         busy={busy}
-        onLoadPreset={(tag) => void handleLoadPreset(tag)}
-        onImportCsv={() => void handleImportCsv()}
+        onLoadPreset={handleLoadPreset}
+        onImportCsv={handleImportCsv}
         onExportCsv={() => void handleExportCsv()}
-        onClear={() => void handleClear()}
+        onClear={handleClear}
       />
 
       <main className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
@@ -659,6 +774,16 @@ export default function App() {
           </div>
         )}
       </main>
+
+      <ConfirmDialog
+        open={pendingConfirm !== null}
+        title={pendingConfirm?.title ?? ""}
+        description={pendingConfirm?.description ?? ""}
+        confirmLabel={pendingConfirm?.confirmLabel}
+        danger={pendingConfirm?.danger}
+        onConfirm={() => pendingConfirm?.onConfirm()}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }
