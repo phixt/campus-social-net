@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_void};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{ipc::Response, AppHandle, Emitter, State};
@@ -17,6 +18,7 @@ use tauri::{ipc::Response, AppHandle, Emitter, State};
 pub struct AppState {
     pub engine: Arc<Mutex<EngineHandle>>,
     pub data_dir: PathBuf,
+    pub dirty: Arc<AtomicBool>,
 }
 
 pub fn resolve_data_dir() -> PathBuf {
@@ -167,6 +169,7 @@ pub async fn load_preset(
     }
 
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     let stu_str = stu_path.to_string_lossy().into_owned();
     let edge_str = edge_path.to_string_lossy().into_owned();
 
@@ -174,6 +177,7 @@ pub async fn load_preset(
         let t0 = Instant::now();
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         let report = guard.import_csv(&stu_str, &edge_str)?;
+        dirty.store(false, Ordering::SeqCst);
         let stats = guard.stats()?;
         Ok(LoadPresetResponse {
             tag,
@@ -193,10 +197,12 @@ pub async fn import_csv(
     edges_path: String,
 ) -> Result<LoadPresetResponse, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let t0 = Instant::now();
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         let report = guard.import_csv(&students_path, &edges_path)?;
+        dirty.store(false, Ordering::SeqCst);
         let stats = guard.stats()?;
         Ok(LoadPresetResponse {
             tag: "custom".to_string(),
@@ -216,9 +222,12 @@ pub async fn export_csv(
     edges_path: String,
 ) -> Result<(), String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
-        guard.export_csv(&students_path, &edges_path)
+        guard.export_csv(&students_path, &edges_path)?;
+        dirty.store(false, Ordering::SeqCst);
+        Ok(())
     })
     .await
     .map_err(|e| format!("后台任务失败: {e}"))?
@@ -227,9 +236,11 @@ pub async fn export_csv(
 #[tauri::command]
 pub async fn clear_engine(state: State<'_, AppState>) -> Result<EngineStatsDto, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         guard.clear();
+        dirty.store(false, Ordering::SeqCst);
         guard.stats()
     })
     .await
@@ -441,9 +452,11 @@ pub async fn add_student(
     student: StudentDto,
 ) -> Result<EngineStatsDto, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         guard.add_student(&student)?;
+        dirty.store(true, Ordering::SeqCst);
         guard.stats()
     })
     .await
@@ -456,9 +469,12 @@ pub async fn update_student(
     student: StudentDto,
 ) -> Result<(), String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
-        guard.update_student(&student)
+        guard.update_student(&student)?;
+        dirty.store(true, Ordering::SeqCst);
+        Ok(())
     })
     .await
     .map_err(|e| format!("后台任务失败: {e}"))?
@@ -470,9 +486,11 @@ pub async fn remove_student(
     student_id: String,
 ) -> Result<EngineStatsDto, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         guard.remove_student(&student_id)?;
+        dirty.store(true, Ordering::SeqCst);
         guard.stats()
     })
     .await
@@ -486,9 +504,11 @@ pub async fn add_friendship(
     id_b: String,
 ) -> Result<EngineStatsDto, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         guard.add_friendship(&id_a, &id_b)?;
+        dirty.store(true, Ordering::SeqCst);
         guard.stats()
     })
     .await
@@ -502,9 +522,11 @@ pub async fn remove_friendship(
     id_b: String,
 ) -> Result<EngineStatsDto, String> {
     let eng = state.engine.clone();
+    let dirty = state.dirty.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = eng.lock().map_err(|_| "引擎锁异常".to_string())?;
         guard.remove_friendship(&id_a, &id_b)?;
+        dirty.store(true, Ordering::SeqCst);
         guard.stats()
     })
     .await

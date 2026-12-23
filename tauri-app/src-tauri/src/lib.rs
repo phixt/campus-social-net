@@ -6,18 +6,52 @@ mod layout;
 
 use commands::{resolve_data_dir, AppState};
 use engine::EngineHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tauri::{Manager, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = EngineHandle::new().expect("failed to initialize C11 SocialEngine");
     let data_dir = resolve_data_dir();
+    let dirty = Arc::new(AtomicBool::new(false));
+    let close_prompt_open = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             engine: Arc::new(Mutex::new(engine)),
             data_dir,
+            dirty,
+        })
+        .on_window_event(move |window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if state.dirty.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    if close_prompt_open.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    let win = window.clone();
+                    let flag = close_prompt_open.clone();
+                    window
+                        .dialog()
+                        .message("当前有尚未导出保存的数据修改。\n直接退出将丢失这些修改，确定要退出吗？")
+                        .title("未保存的修改")
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "丢弃并退出".to_string(),
+                            "取消".to_string(),
+                        ))
+                        .show(move |confirmed| {
+                            flag.store(false, Ordering::SeqCst);
+                            if confirmed {
+                                let _ = win.destroy();
+                            }
+                        });
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_engine_stats,
