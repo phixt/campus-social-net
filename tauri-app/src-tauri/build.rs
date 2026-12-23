@@ -34,6 +34,18 @@ fn main() {
         "cargo:rerun-if-changed={}",
         repo_root.join("core/social_internal.h").display()
     );
+    println!(
+        "cargo:rerun-if-changed={}",
+        repo_root.join("app/bench_runner.h").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        repo_root.join("app/bench_runner.c").display()
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest_dir.join("abi_probe.c").display()
+    );
 
     // 1) Compile L1 ds_lib (pure C11)
     let mut ds_build = cc::Build::new();
@@ -55,6 +67,16 @@ fn main() {
     }
     configure_c11(&mut core_build);
     core_build.compile("social_core");
+
+    // 3) Compile shared benchmark runner + C11 ABI layout probe
+    let mut bench_build = cc::Build::new();
+    bench_build
+        .include(repo_root.join("include"))
+        .include(repo_root.join("app"))
+        .file(repo_root.join("app/bench_runner.c"))
+        .file(manifest_dir.join("abi_probe.c"));
+    configure_c11(&mut bench_build);
+    bench_build.compile("social_bench_runner");
 
     // Expose default data directory for dev builds
     let data_dir = repo_root.join("data");

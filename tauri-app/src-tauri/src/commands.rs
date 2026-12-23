@@ -7,7 +7,8 @@ use crate::ffi;
 use crate::layout::{compute_ego_layout, compute_full_layout};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -86,15 +87,23 @@ pub struct BenchDatasetResult {
     pub loaded: bool,
     pub students: usize,
     pub edges: usize,
+    pub warmup_rounds: u32,
+    pub timed_rounds: u32,
     pub hash_ms: f64,
+    pub hash_stddev_ms: f64,
     pub linear_ms: f64,
+    pub linear_stddev_ms: f64,
     pub lookup_ok: bool,
     pub heap_ms: f64,
+    pub heap_stddev_ms: f64,
     pub fullsort_ms: f64,
+    pub fullsort_stddev_ms: f64,
     pub rec_samples: usize,
     pub rec_match: bool,
     pub dsu_ms: f64,
+    pub dsu_stddev_ms: f64,
     pub bfs_ms: f64,
+    pub bfs_stddev_ms: f64,
     pub comp_match: bool,
 }
 
@@ -681,7 +690,8 @@ pub async fn get_leaderboard(
     .map_err(|e| format!("后台任务失败: {e}"))?
 }
 
-/// Exact mirror of app/social_bench.c running on isolated EngineHandle instances in background.
+/// Runs the shared C11 benchmark runner (`app/bench_runner.c`) in a background thread so
+/// CLI `social_bench` and Tauri UI always share identical methodology and results.
 #[tauri::command]
 pub async fn run_dual_benchmark(
     app: AppHandle,
@@ -720,9 +730,19 @@ pub async fn run_dual_benchmark(
     .map_err(|e| format!("基准测试线程异常: {e}"))?
 }
 
-fn next_rand(state: &mut u32) -> u32 {
-    *state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-    (*state >> 16) & 0x7fff
+extern "C" fn bench_progress_trampoline(stage: *const c_char, percent: c_int, user_data: *mut c_void) {
+    if stage.is_null() || user_data.is_null() {
+        return;
+    }
+    let app = unsafe { &*(user_data as *const AppHandle) };
+    let msg = unsafe { CStr::from_ptr(stage) }.to_string_lossy().into_owned();
+    let _ = app.emit(
+        "bench-progress",
+        BenchProgressPayload {
+            stage: msg,
+            percent: percent.clamp(0, 100) as u8,
+        },
+    );
 }
 
 fn bench_single_dataset(
@@ -732,13 +752,6 @@ fn bench_single_dataset(
     p_start: u8,
     p_end: u8,
 ) -> Result<BenchDatasetResult, String> {
-    const QUERY_ROUNDS: u32 = 10_000;
-    const REC_SAMPLES: usize = 200;
-    const REC_TOP_K: usize = 10;
-    const COMP_ROUNDS: usize = 50;
-    const BENCH_SEED: u32 = 20_261_218;
-    const MISS_ID: &str = "ZZZ_NOT_EXIST_999999";
-
     let stu_path = data_dir.join(format!("students_{label}.csv"));
     let edge_path = data_dir.join(format!("edges_{label}.csv"));
     if !stu_path.exists() || !edge_path.exists() {
@@ -748,170 +761,108 @@ fn bench_single_dataset(
         ));
     }
 
-    let mut engine = EngineHandle::new()?;
-    engine.import_csv(
-        &stu_path.to_string_lossy(),
-        &edge_path.to_string_lossy(),
-    )?;
-    let stats = engine.stats()?;
-    let students = engine.list_students(0, 0)?;
+    let c_label = CString::new(label).map_err(|_| "非法数据集标签".to_string())?;
+    let c_stu = CString::new(stu_path.to_string_lossy().as_bytes())
+        .map_err(|_| "学生 CSV 路径包含 NUL 字节".to_string())?;
+    let c_edge = CString::new(edge_path.to_string_lossy().as_bytes())
+        .map_err(|_| "边 CSV 路径包含 NUL 字节".to_string())?;
 
-    // Pre-build CStrings so Rust FFI timing measures pure C11 lookup without CString allocation noise
-    let c_ids: Vec<CString> = students
-        .iter()
-        .map(|s| CString::new(s.id.as_str()).unwrap())
-        .collect();
-    let c_miss = CString::new(MISS_ID).unwrap();
+    let mut raw = ffi::SocialBenchResult::default();
+    let mut err_buf = vec![0 as c_char; 256];
+    let ok = unsafe {
+        ffi::social_bench_run_dataset(
+            c_label.as_ptr(),
+            c_stu.as_ptr(),
+            c_edge.as_ptr(),
+            p_start as c_int,
+            p_end as c_int,
+            Some(bench_progress_trampoline),
+            app as *const AppHandle as *mut c_void,
+            &mut raw,
+            err_buf.as_mut_ptr(),
+            err_buf.len(),
+        )
+    };
 
-    // 1) Lookup: Hash vs Linear (10,000 queries, 80% hit)
-    let mut lookup_ok = true;
-    let mut seed = BENCH_SEED;
-    let t0 = Instant::now();
-    for i in 0..QUERY_ROUNDS {
-        let existing = i % 5 != 0;
-        let ptr = if existing {
-            c_ids[(next_rand(&mut seed) as usize) % c_ids.len()].as_ptr()
+    if ok == 0 {
+        let msg = unsafe { CStr::from_ptr(err_buf.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        return Err(if msg.is_empty() {
+            format!("执行 {label} 数据集基准测试失败")
         } else {
-            c_miss.as_ptr()
-        };
-        let mut out = ffi::SocialStudent::default();
-        let st = unsafe { ffi::social_get_student(engine.raw(), ptr, &mut out) };
-        let expected = if existing {
-            ffi::SOCIAL_OK
-        } else {
-            ffi::SOCIAL_ERR_NOT_FOUND
-        };
-        if st != expected {
-            lookup_ok = false;
-            break;
-        }
-    }
-    let hash_ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-    let mut linear_ms = 0.0;
-    if lookup_ok {
-        seed = BENCH_SEED;
-        let t1 = Instant::now();
-        for i in 0..QUERY_ROUNDS {
-            let existing = i % 5 != 0;
-            let ptr = if existing {
-                c_ids[(next_rand(&mut seed) as usize) % c_ids.len()].as_ptr()
-            } else {
-                c_miss.as_ptr()
-            };
-            let mut out = ffi::SocialStudent::default();
-            let st = unsafe { ffi::social_get_student_linear(engine.raw(), ptr, &mut out) };
-            let expected = if existing {
-                ffi::SOCIAL_OK
-            } else {
-                ffi::SOCIAL_ERR_NOT_FOUND
-            };
-            if st != expected {
-                lookup_ok = false;
-                break;
-            }
-        }
-        linear_ms = t1.elapsed().as_secs_f64() * 1000.0;
+            msg
+        });
     }
 
-    let mid1 = p_start + (p_end - p_start) / 3;
-    let _ = app.emit(
-        "bench-progress",
-        BenchProgressPayload {
-            stage: format!("{label} 人集：正在对拍 Top-10 推荐（小根堆 vs 全排序）..."),
-            percent: mid1,
-        },
-    );
-
-    // 2) Recommend: Heap vs Fullsort (200 non-isolated students, Top-10)
-    let mut rec_match = true;
-    let mut rec_samples = 0usize;
-    let mut heap_ms = 0.0;
-    let mut fullsort_ms = 0.0;
-    let mut seed_r = BENCH_SEED + 1;
-    let mut attempts = 0usize;
-
-    while rec_samples < REC_SAMPLES && attempts < REC_SAMPLES * 20 {
-        attempts += 1;
-        let idx = (next_rand(&mut seed_r) as usize) % students.len();
-        if students[idx].degree == 0 {
-            continue;
-        }
-        let id = &students[idx].id;
-
-        let th = Instant::now();
-        let heap_list = engine.recommend_heap(id, REC_TOP_K)?;
-        heap_ms += th.elapsed().as_secs_f64() * 1000.0;
-
-        let tf = Instant::now();
-        let full_list = engine.recommend_fullsort(id, REC_TOP_K)?;
-        fullsort_ms += tf.elapsed().as_secs_f64() * 1000.0;
-
-        let eq = heap_list.len() == full_list.len()
-            && heap_list.iter().zip(full_list.iter()).all(|(a, b)| {
-                a.student.id == b.student.id
-                    && a.common_friends == b.common_friends
-                    && (a.score - b.score).abs() < 1e-12
-            });
-        if !eq {
-            rec_match = false;
-            break;
-        }
-        rec_samples += 1;
-    }
-    if rec_samples == 0 {
-        rec_match = false;
-    }
-
-    let mid2 = p_start + ((p_end - p_start) * 2) / 3;
-    let _ = app.emit(
-        "bench-progress",
-        BenchProgressPayload {
-            stage: format!("{label} 人集：正在对拍连通分量（并查集 vs BFS，50 轮）..."),
-            percent: mid2,
-        },
-    );
-
-    // 3) Components: DSU rebuild vs BFS (50 rounds)
-    let edges = engine.list_edges()?;
-    let mut comp_match = !edges.is_empty();
-    let mut dsu_ms = 0.0;
-    let mut bfs_ms = 0.0;
-
-    if let Some(first_edge) = edges.first() {
-        for _ in 0..COMP_ROUNDS {
-            let _ = engine.remove_friendship(&first_edge.u_id, &first_edge.v_id);
-            let _ = engine.add_friendship(&first_edge.u_id, &first_edge.v_id);
-
-            let td = Instant::now();
-            let dsu = engine.analyze_components()?;
-            dsu_ms += td.elapsed().as_secs_f64() * 1000.0;
-
-            let tb = Instant::now();
-            let bfs = engine.analyze_components_bfs()?;
-            bfs_ms += tb.elapsed().as_secs_f64() * 1000.0;
-
-            if dsu != bfs {
-                comp_match = false;
-                break;
-            }
-        }
-    }
+    let label_str = unsafe { CStr::from_ptr(raw.label.as_ptr()) }
+        .to_string_lossy()
+        .into_owned();
 
     Ok(BenchDatasetResult {
-        label: label.to_string(),
-        loaded: true,
-        students: stats.student_count,
-        edges: stats.edge_count,
-        hash_ms,
-        linear_ms,
-        lookup_ok,
-        heap_ms,
-        fullsort_ms,
-        rec_samples,
-        rec_match,
-        dsu_ms,
-        bfs_ms,
-        comp_match,
+        label: label_str,
+        loaded: raw.loaded != 0,
+        students: raw.students,
+        edges: raw.edges,
+        warmup_rounds: raw.warmup_rounds,
+        timed_rounds: raw.timed_rounds,
+        hash_ms: raw.hash_ms,
+        hash_stddev_ms: raw.hash_stddev_ms,
+        linear_ms: raw.linear_ms,
+        linear_stddev_ms: raw.linear_stddev_ms,
+        lookup_ok: raw.lookup_ok != 0,
+        heap_ms: raw.heap_ms,
+        heap_stddev_ms: raw.heap_stddev_ms,
+        fullsort_ms: raw.fullsort_ms,
+        fullsort_stddev_ms: raw.fullsort_stddev_ms,
+        rec_samples: raw.rec_samples,
+        rec_match: raw.rec_match != 0,
+        dsu_ms: raw.dsu_ms,
+        dsu_stddev_ms: raw.dsu_stddev_ms,
+        bfs_ms: raw.bfs_ms,
+        bfs_stddev_ms: raw.bfs_stddev_ms,
+        comp_match: raw.comp_match != 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_c11_benchmark_runner_works_on_500_dataset() {
+        let data_dir = resolve_data_dir();
+        let c_label = CString::new("500").unwrap();
+        let c_stu = CString::new(data_dir.join("students_500.csv").to_string_lossy().as_bytes())
+            .unwrap();
+        let c_edge = CString::new(data_dir.join("edges_500.csv").to_string_lossy().as_bytes())
+            .unwrap();
+
+        let mut raw = ffi::SocialBenchResult::default();
+        let mut err_buf = vec![0 as c_char; 256];
+        let ok = unsafe {
+            ffi::social_bench_run_dataset(
+                c_label.as_ptr(),
+                c_stu.as_ptr(),
+                c_edge.as_ptr(),
+                0,
+                100,
+                None,
+                std::ptr::null_mut(),
+                &mut raw,
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        assert_eq!(ok, 1, "social_bench_run_dataset failed");
+        assert_eq!(raw.loaded, 1);
+        assert_eq!(raw.students, 500);
+        assert_eq!(raw.edges, 3800);
+        assert_eq!(raw.lookup_ok, 1);
+        assert_eq!(raw.rec_match, 1);
+        assert_eq!(raw.comp_match, 1);
+        assert!(raw.hash_ms > 0.0 && raw.linear_ms > 0.0);
+        assert!(raw.heap_ms > 0.0 && raw.fullsort_ms > 0.0);
+        assert!(raw.dsu_ms > 0.0 && raw.bfs_ms > 0.0);
+    }
 }

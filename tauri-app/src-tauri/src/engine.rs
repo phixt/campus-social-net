@@ -393,10 +393,6 @@ impl EngineHandle {
         }
     }
 
-    pub fn raw(&self) -> *mut ffi::SocialEngine {
-        self.ptr
-    }
-
     pub fn clear(&mut self) {
         unsafe { ffi::social_engine_clear(self.ptr) };
     }
