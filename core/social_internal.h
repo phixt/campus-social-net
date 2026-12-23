@@ -67,4 +67,8 @@ void social_copy_utf8_safe(char *dst, size_t dst_cap, const char *src);
 /* 跨平台 UTF-8 路径打开文件（Windows 下走 _wfopen，兼容 Qt 传入的中文路径） */
 FILE *social_fopen_utf8(const char *utf8_path, const char *mode);
 
+/* 跨平台 UTF-8 路径原子替换与删除（供 CSV 原子导出使用） */
+int social_rename_utf8(const char *old_utf8_path, const char *new_utf8_path);
+int social_remove_utf8(const char *utf8_path);
+
 #endif /* CAMPUS_SOCIAL_INTERNAL_H */

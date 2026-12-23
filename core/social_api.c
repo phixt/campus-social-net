@@ -185,6 +185,50 @@ FILE *social_fopen_utf8(const char *utf8_path, const char *mode) {
 #endif
 }
 
+#ifdef _WIN32
+static wchar_t *utf8_to_wide_alloc(const char *utf8_str) {
+    if (!utf8_str) return NULL;
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8_str, -1, NULL, 0);
+    if (wlen <= 0) return NULL;
+    wchar_t *buf = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+    if (!buf) return NULL;
+    MultiByteToWideChar(CP_UTF8, 0, utf8_str, -1, buf, wlen);
+    return buf;
+}
+#endif
+
+int social_rename_utf8(const char *old_utf8_path, const char *new_utf8_path) {
+    if (!old_utf8_path || !new_utf8_path) return -1;
+#ifdef _WIN32
+    wchar_t *wold = utf8_to_wide_alloc(old_utf8_path);
+    wchar_t *wnew = utf8_to_wide_alloc(new_utf8_path);
+    if (!wold || !wnew) {
+        free(wold);
+        free(wnew);
+        return -1;
+    }
+    BOOL ok = MoveFileExW(wold, wnew, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    free(wold);
+    free(wnew);
+    return ok ? 0 : -1;
+#else
+    return rename(old_utf8_path, new_utf8_path);
+#endif
+}
+
+int social_remove_utf8(const char *utf8_path) {
+    if (!utf8_path) return -1;
+#ifdef _WIN32
+    wchar_t *wpath = utf8_to_wide_alloc(utf8_path);
+    if (!wpath) return -1;
+    int rc = _wremove(wpath);
+    free(wpath);
+    return rc;
+#else
+    return remove(utf8_path);
+#endif
+}
+
 /* ============================================================================
  * 结果释放辅助函数
  * ========================================================================== */

@@ -308,6 +308,75 @@ static void test_csv_datasets_and_roundtrip(void) {
         remove(utf8_edge);
     }
 
+    /* 8. 导入导出安全防护：同路径、表头错位、全坏行、非法 UTF-8、导出失败不破坏原文件 */
+    {
+        TEST_ASSERT(social_import_csv(eng, stu_path, edge_path, &rep) == SOCIAL_OK);
+        TEST_ASSERT(rep.students_loaded == 5000 && rep.edges_loaded == 40000);
+
+        /* 8.1 同路径导入/导出必须拒绝 */
+        TEST_ASSERT(social_import_csv(eng, stu_path, stu_path, NULL) == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_export_csv(eng, "same_out.csv", "same_out.csv") == SOCIAL_ERR_INVALID_ARG);
+        TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+        TEST_ASSERT(n_stu == 5000 && n_edge == 40000);
+
+        /* 8.2 学生表与边表互换/表头错位必须拒绝且不清空现有数据 */
+        TEST_ASSERT(social_import_csv(eng, edge_path, stu_path, NULL) == SOCIAL_ERR_FORMAT);
+        TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+        TEST_ASSERT(n_stu == 5000 && n_edge == 40000);
+
+        /* 8.3 学生表全坏行（0 条加载、>0 跳过）必须拒绝且保留原数据 */
+        const char *allbad_stu = "tmp_allbad_students.csv";
+        const char *allbad_edge = "tmp_allbad_edges.csv";
+        FILE *fb = fopen(allbad_stu, "wb");
+        FILE *fbe = fopen(allbad_edge, "wb");
+        TEST_ASSERT(fb != NULL && fbe != NULL);
+        fprintf(fb, "id,name,gender,major,grade\n");
+        fprintf(fb, "BAD1,,M,CS,2025\n");
+        fprintf(fb, "BAD2,李四,F,CS,1800\n");
+        fclose(fb);
+        fprintf(fbe, "u_id,v_id\n");
+        fclose(fbe);
+        TEST_ASSERT(social_import_csv(eng, allbad_stu, allbad_edge, NULL) == SOCIAL_ERR_FORMAT);
+        TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+        TEST_ASSERT(n_stu == 5000 && n_edge == 40000);
+        remove(allbad_stu);
+        remove(allbad_edge);
+
+        /* 8.4 非法 UTF-8（模拟 GBK 字节）必须拒绝且保留原数据 */
+        const char *gbk_stu = "tmp_gbk_students.csv";
+        const char *gbk_edge = "tmp_gbk_edges.csv";
+        FILE *fg = fopen(gbk_stu, "wb");
+        FILE *fge = fopen(gbk_edge, "wb");
+        TEST_ASSERT(fg != NULL && fge != NULL);
+        fprintf(fg, "id,name,gender,major,grade\n");
+        fprintf(fg, "G01,\xD5\xC5\xC8\xFD,M,CS,2025\n");
+        fclose(fg);
+        fprintf(fge, "u_id,v_id\n");
+        fclose(fge);
+        TEST_ASSERT(social_import_csv(eng, gbk_stu, gbk_edge, NULL) == SOCIAL_ERR_FORMAT);
+        TEST_ASSERT(social_engine_stats(eng, &n_stu, &n_edge) == SOCIAL_OK);
+        TEST_ASSERT(n_stu == 5000 && n_edge == 40000);
+        remove(gbk_stu);
+        remove(gbk_edge);
+
+        /* 8.5 原子导出失败时绝不截断/毁坏已有的学生 CSV 文件 */
+        const char *keep_stu = "tmp_keep_existing.csv";
+        FILE *fk = fopen(keep_stu, "wb");
+        TEST_ASSERT(fk != NULL);
+        fprintf(fk, "KEEP_ORIGINAL_CONTENT\n");
+        fclose(fk);
+        TEST_ASSERT(
+            social_export_csv(eng, keep_stu, "no_such_dir_xyz/edges.csv") == SOCIAL_ERR_IO
+        );
+        char verify_buf[64] = {0};
+        FILE *fr = fopen(keep_stu, "rb");
+        TEST_ASSERT(fr != NULL);
+        size_t nread = fread(verify_buf, 1, sizeof(verify_buf) - 1, fr);
+        fclose(fr);
+        TEST_ASSERT(nread > 0 && strcmp(verify_buf, "KEEP_ORIGINAL_CONTENT\n") == 0);
+        remove(keep_stu);
+    }
+
     social_engine_destroy(eng);
 }
 
